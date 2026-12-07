@@ -29,10 +29,12 @@ import org.slf4j.LoggerFactory;
 import java.io.File;
 import java.io.Serializable;
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -152,20 +154,26 @@ public class ServiceMapStatefulProcessor extends AbstractProcessor<Record<Event>
     public Collection<Record<Event>> doExecute(Collection<Record<Event>> records) {
         final Collection<Record<Event>> relationships = windowDurationHasPassed() ? evaluateEdges() : EMPTY_COLLECTION;
         final Map<byte[], ServiceMapStateData> batchStateData = new TreeMap<>(SignedBytes.lexicographicalComparator());
+        final Map<byte[], String> batchTraceGroups = new TreeMap<>(SignedBytes.lexicographicalComparator());
+        final List<Event> acceptedSpans = new ArrayList<>();
         records.forEach(i -> {
-            if (processSpan((Span) i.getData(), batchStateData)) {
-                windowAcknowledgements.attachToNewestWindow(i.getData());
+            if (processSpan((Span) i.getData(), batchStateData, batchTraceGroups)) {
+                acceptedSpans.add(i.getData());
             }
         });
         try {
             currentWindow.putAll(batchStateData);
+            currentTraceGroupWindow.putAll(batchTraceGroups);
+            acceptedSpans.forEach(windowAcknowledgements::attachToNewestWindow);
         } catch (RuntimeException e) {
             LOG.error("Caught exception trying to put batch state data", e);
+            acceptedSpans.forEach(windowAcknowledgements::releaseAsFailed);
         }
         return relationships;
     }
 
-    private boolean processSpan(final Span span, final Map<byte[], ServiceMapStateData> batchStateData) {
+    private boolean processSpan(final Span span, final Map<byte[], ServiceMapStateData> batchStateData,
+                                final Map<byte[], String> batchTraceGroups) {
         if (span.getServiceName() != null) {
             final String serviceName = span.getServiceName();
             final String spanId = span.getSpanId();
@@ -193,11 +201,7 @@ public class ServiceMapStatefulProcessor extends AbstractProcessor<Record<Event>
                 LOG.error("Caught exception trying to put service map state data into batch", e);
             }
             if (parentSpanId.isEmpty()) {
-                try {
-                    currentTraceGroupWindow.put(traceId, span.getName());
-                } catch (Exception e) {
-                    LOG.error("Caught exception trying to put trace group name", e);
-                }
+                batchTraceGroups.put(traceId, span.getName());
             }
             return true;
         }

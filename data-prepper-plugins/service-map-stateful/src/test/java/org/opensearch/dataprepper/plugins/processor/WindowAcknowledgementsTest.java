@@ -274,6 +274,34 @@ class WindowAcknowledgementsTest {
     }
 
     @Test
+    void releaseAsFailed_fails_the_set_once_the_caller_releases_its_reference() {
+        final WindowAcknowledgements windowAcknowledgements = new WindowAcknowledgements(2);
+        final CountingAcknowledgementSet acknowledgementSet = new CountingAcknowledgementSet();
+        final Event span = eventIn(acknowledgementSet);
+
+        windowAcknowledgements.releaseAsFailed(span);
+
+        assertThat(acknowledgementSet.isDone(), equalTo(false));
+
+        span.getEventHandle().release(true);
+
+        assertThat(acknowledgementSet.isDone(), equalTo(true));
+        assertThat(acknowledgementSet.getResult(), equalTo(false));
+    }
+
+    @Test
+    void releaseAsFailed_span_without_acknowledgement_handle_is_ignored() {
+        final WindowAcknowledgements windowAcknowledgements = new WindowAcknowledgements(2);
+        final Event span = mock(Event.class);
+        final EventHandle eventHandle = mock(EventHandle.class);
+        when(span.getEventHandle()).thenReturn(eventHandle);
+
+        windowAcknowledgements.releaseAsFailed(span);
+
+        verifyNoInteractions(eventHandle);
+    }
+
+    @Test
     void constructor_with_no_windows_throws() {
         assertThrows(IllegalArgumentException.class, () -> new WindowAcknowledgements(0));
     }

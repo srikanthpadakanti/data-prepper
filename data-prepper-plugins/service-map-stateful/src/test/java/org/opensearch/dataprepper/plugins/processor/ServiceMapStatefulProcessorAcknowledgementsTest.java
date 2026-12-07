@@ -20,6 +20,7 @@ import org.opensearch.dataprepper.metrics.PluginMetrics;
 import org.opensearch.dataprepper.model.event.Event;
 import org.opensearch.dataprepper.model.record.Record;
 import org.opensearch.dataprepper.model.trace.Span;
+import org.opensearch.dataprepper.plugins.processor.state.MapDbProcessorState;
 
 import java.io.File;
 import java.lang.reflect.Field;
@@ -43,6 +44,8 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -181,6 +184,29 @@ class ServiceMapStatefulProcessorAcknowledgementsTest {
 
         assertThat(firstRelationships, not(empty()));
         assertThat(secondRelationships, hasSize(firstRelationships.size()));
+    }
+
+    @Test
+    void doExecute_store_failure_releases_the_spans_negatively() throws ReflectiveOperationException {
+        final ServiceMapStatefulProcessor processor = createProcessors(1).get(0);
+        final Field currentWindowField = ServiceMapStatefulProcessor.class.getDeclaredField("currentWindow");
+        currentWindowField.setAccessible(true);
+        final Object storedWindow = currentWindowField.get(null);
+        final MapDbProcessorState<?> failingWindow = mock(MapDbProcessorState.class);
+        doThrow(RuntimeException.class).when(failingWindow).putAll(any());
+        final CountingAcknowledgementSet acknowledgementSet = new CountingAcknowledgementSet();
+        final List<Record<Event>> spans = spansIn(acknowledgementSet, 1);
+        try {
+            currentWindowField.set(null, failingWindow);
+            processor.doExecute(spans);
+        } finally {
+            currentWindowField.set(null, storedWindow);
+            currentWindowField.setAccessible(false);
+        }
+        spans.forEach(span -> span.getData().getEventHandle().release(true));
+
+        assertThat(acknowledgementSet.isDone(), equalTo(true));
+        assertThat(acknowledgementSet.getResult(), equalTo(false));
     }
 
     @Test

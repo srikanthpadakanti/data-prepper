@@ -33,10 +33,12 @@ import org.opensearch.dataprepper.model.processor.Processor;
 import org.opensearch.dataprepper.model.record.Record;
 import org.opensearch.dataprepper.model.trace.Span;
 import org.opensearch.dataprepper.plugins.processor.otel_apm_service_map.model.internal.DependencyNamingPolicy;
+import org.opensearch.dataprepper.plugins.processor.state.MapDbProcessorState;
 import org.opensearch.dataprepper.test.plugins.DataPrepperPluginTest;
 import org.opensearch.dataprepper.test.plugins.junit.BaseDataPrepperPluginStandardTestSuite;
 
 import java.io.File;
+import java.lang.reflect.Field;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -65,6 +67,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -2517,6 +2520,47 @@ class OTelApmServiceMapProcessorTest extends BaseDataPrepperPluginStandardTestSu
         } finally {
             proc.shutdown();
         }
+
+        assertThat(acknowledgementSet.isDone(), equalTo(true));
+        assertThat(acknowledgementSet.getResult(), equalTo(false));
+    }
+
+    @Test
+    void doExecute_store_failure_releases_the_spans_negatively() throws ReflectiveOperationException {
+        final OTelApmServiceMapProcessor proc = newFlushingProcessor("acks-store-failure-");
+        final Field nextWindowField = OTelApmServiceMapProcessor.class.getDeclaredField("nextWindow");
+        nextWindowField.setAccessible(true);
+        final Object storedWindow = nextWindowField.get(null);
+        final MapDbProcessorState<?> failingWindow = mock(MapDbProcessorState.class);
+        doThrow(RuntimeException.class).when(failingWindow).put(any(), any());
+        final CountingAcknowledgementSet acknowledgementSet = new CountingAcknowledgementSet();
+        final List<Record<Event>> spans = clientAndServerSpansIn(acknowledgementSet);
+        try {
+            nextWindowField.set(null, failingWindow);
+            proc.doExecute(spans);
+        } finally {
+            nextWindowField.set(null, storedWindow);
+            nextWindowField.setAccessible(false);
+        }
+        spans.forEach(span -> span.getData().getEventHandle().release(true));
+        try {
+            assertThat(acknowledgementSet.isDone(), equalTo(true));
+            assertThat(acknowledgementSet.getResult(), equalTo(false));
+        } finally {
+            proc.shutdown();
+        }
+    }
+
+    @Test
+    void shutdown_of_every_worker_releases_the_windows_once() {
+        final List<OTelApmServiceMapProcessor> workers = Arrays.asList(
+                createObjectUnderTest(Duration.ofSeconds(60), 2), createObjectUnderTest(Duration.ofSeconds(60), 2));
+        final CountingAcknowledgementSet acknowledgementSet = new CountingAcknowledgementSet();
+        final List<Record<Event>> spans = clientAndServerSpansIn(acknowledgementSet);
+        workers.get(0).doExecute(spans);
+        spans.forEach(span -> span.getData().getEventHandle().release(true));
+
+        workers.forEach(OTelApmServiceMapProcessor::shutdown);
 
         assertThat(acknowledgementSet.isDone(), equalTo(true));
         assertThat(acknowledgementSet.getResult(), equalTo(false));

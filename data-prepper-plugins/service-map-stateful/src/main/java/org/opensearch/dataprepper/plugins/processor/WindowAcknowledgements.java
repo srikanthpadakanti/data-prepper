@@ -44,6 +44,14 @@ class WindowAcknowledgements {
         }
     }
 
+    void releaseAsFailed(final Event event) {
+        final EventHandle eventHandle = event.getEventHandle();
+        if (eventHandle instanceof InternalEventHandle && ((InternalEventHandle) eventHandle).hasAcknowledgementSet()) {
+            ((InternalEventHandle) eventHandle).acquireReference();
+            eventHandle.release(false);
+        }
+    }
+
     synchronized void holdUntilReleased(final Collection<Record<Event>> records) {
         final List<Window> windowsHoldingEvents = windows.stream()
                 .filter(Window::holdsEvents)

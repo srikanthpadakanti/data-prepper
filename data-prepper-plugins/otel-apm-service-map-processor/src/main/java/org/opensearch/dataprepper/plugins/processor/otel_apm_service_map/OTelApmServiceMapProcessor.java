@@ -310,9 +310,10 @@ public class OTelApmServiceMapProcessor extends AbstractProcessor<Record<Event>,
         final Collection<Record<Event>> apmEvents = windowDurationHasPassed() ? evaluateApmEvents() : EMPTY_COLLECTION;
         final Map<byte[], Collection<SpanStateData>> batchStateData = new TreeMap<>(SignedBytes.lexicographicalComparator());
 
+        final List<Event> acceptedSpans = new ArrayList<>();
         records.forEach(i -> {
             if (processSpan((Span) i.getData(), batchStateData)) {
-                windowAcknowledgements.attachToNewestWindow(i.getData());
+                acceptedSpans.add(i.getData());
             }
         });
 
@@ -329,8 +330,10 @@ public class OTelApmServiceMapProcessor extends AbstractProcessor<Record<Event>,
                 existingSpans.addAll(spansForTrace);
                 nextWindow.put(traceId, existingSpans);
             }
+            acceptedSpans.forEach(windowAcknowledgements::attachToNewestWindow);
         } catch (RuntimeException e) {
             LOG.error("Caught exception trying to put batch state data", e);
+            acceptedSpans.forEach(windowAcknowledgements::releaseAsFailed);
         }
         return apmEvents;
     }
