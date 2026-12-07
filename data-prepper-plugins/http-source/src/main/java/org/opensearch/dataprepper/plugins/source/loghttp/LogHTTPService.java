@@ -145,7 +145,8 @@ public class LogHTTPService {
                                                     final HttpAcknowledgementExceptionHandler exceptionHandler) throws Exception {
         final Timer.Sample sample = Timer.start();
         serviceRequestContext.setAttr(HttpAcknowledgementExceptionHandler.REQUEST_ACCEPTED, Boolean.TRUE);
-        if (unfinishedAcknowledgements.get() >= maxPendingRequests) {
+        if (unfinishedAcknowledgements.incrementAndGet() > maxPendingRequests) {
+            unfinishedAcknowledgements.decrementAndGet();
             sample.stop(requestProcessDuration);
             requestsRejectedPendingAcknowledgmentsCounter.increment();
             return exceptionHandler.retryableResponse(HttpStatus.TOO_MANY_REQUESTS, PENDING_ACKNOWLEDGMENTS_MESSAGE);
@@ -156,14 +157,9 @@ public class LogHTTPService {
             final List<Record<Log>> records = parseRecords(content,
                     Collections.unmodifiableMap(httpHeaderExtractor.extractHeaders(aggregatedHttpRequest)));
             pendingAcknowledgement = handler.create(serviceRequestContext, records);
-            unfinishedAcknowledgements.incrementAndGet();
-            try {
-                writeRecords(records, content);
-            } catch (final Exception e) {
-                unfinishedAcknowledgements.decrementAndGet();
-                throw e;
-            }
+            writeRecords(records, content);
         } catch (final Exception e) {
+            unfinishedAcknowledgements.decrementAndGet();
             sample.stop(requestProcessDuration);
             throw e;
         }
