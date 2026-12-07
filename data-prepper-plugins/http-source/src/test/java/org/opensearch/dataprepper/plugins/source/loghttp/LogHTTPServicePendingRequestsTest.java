@@ -47,6 +47,7 @@ import static org.hamcrest.Matchers.sameInstance;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -165,6 +166,21 @@ class LogHTTPServicePendingRequestsTest {
 
         verify(requestAcknowledgementHandler, times(2)).create(any(), anyList());
         verify(requestsRejectedPendingAcknowledgmentsCounter, never()).increment();
+    }
+
+    @Test
+    void doPost_request_acknowledged_after_it_timed_out_records_its_process_duration() throws Exception {
+        final CompletableFuture<Void> acknowledged = new CompletableFuture<>();
+        when(requestAcknowledgementHandler.create(any(), anyList())).thenReturn(pendingRequestAcknowledgement);
+        when(pendingRequestAcknowledgement.complete()).thenReturn(acknowledged);
+        when(serviceRequestContext.isTimedOut()).thenReturn(false, true);
+        final LogHTTPService objectUnderTest = createObjectUnderTest(1);
+
+        final HttpResponse response = objectUnderTest.doPost(serviceRequestContext, request(BODY));
+        acknowledged.complete(null);
+
+        assertThat(response.aggregate().get(10, TimeUnit.SECONDS).status(), equalTo(HttpStatus.REQUEST_TIMEOUT));
+        verify(timer).record(anyLong(), eq(TimeUnit.NANOSECONDS));
     }
 
     private HttpResponse post(final LogHTTPService objectUnderTest, final String body) {

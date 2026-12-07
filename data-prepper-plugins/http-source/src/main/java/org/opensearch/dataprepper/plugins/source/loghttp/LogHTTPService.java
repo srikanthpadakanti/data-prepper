@@ -167,10 +167,10 @@ public class LogHTTPService {
         countUntilFinishedOrExpired(acknowledged, serviceRequestContext.requestTimeoutMillis() * ACKNOWLEDGEMENT_SET_EXPIRY_FACTOR);
         final RequestHeaders requestHeaders = aggregatedHttpRequest.headers();
         final CompletableFuture<HttpResponse> response = acknowledged.handle((ignored, failure) -> {
+            sample.stop(requestProcessDuration);
             if (serviceRequestContext.isTimedOut()) {
                 return HttpResponse.of(HttpStatus.REQUEST_TIMEOUT);
             }
-            sample.stop(requestProcessDuration);
             if (failure != null) {
                 return exceptionHandler.handleException(serviceRequestContext, HttpRequest.of(requestHeaders), failure);
             }
