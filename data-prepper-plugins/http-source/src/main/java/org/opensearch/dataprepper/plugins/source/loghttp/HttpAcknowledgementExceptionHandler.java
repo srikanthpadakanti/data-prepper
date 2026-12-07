@@ -41,6 +41,7 @@ class HttpAcknowledgementExceptionHandler implements ExceptionHandlerFunction {
     private final HttpRequestExceptionHandler delegate;
     private final RetryAfterCalculator retryAfterCalculator;
     private final Counter acknowledgmentTimeoutsCounter;
+    private final Counter requestTimeoutsCounter;
 
     HttpAcknowledgementExceptionHandler(final HttpRequestExceptionHandler delegate,
                                         final RetryAfterCalculator retryAfterCalculator,
@@ -48,6 +49,7 @@ class HttpAcknowledgementExceptionHandler implements ExceptionHandlerFunction {
         this.delegate = Objects.requireNonNull(delegate);
         this.retryAfterCalculator = Objects.requireNonNull(retryAfterCalculator);
         this.acknowledgmentTimeoutsCounter = Objects.requireNonNull(pluginMetrics).counter(ACKNOWLEDGMENT_TIMEOUTS);
+        this.requestTimeoutsCounter = pluginMetrics.counter(HttpRequestExceptionHandler.REQUEST_TIMEOUTS);
     }
 
     @Override
@@ -60,10 +62,12 @@ class HttpAcknowledgementExceptionHandler implements ExceptionHandlerFunction {
             return retryableResponse(HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage());
         }
         if (exception instanceof TimeoutException) {
+            requestTimeoutsCounter.increment();
             return retryableResponse(HttpStatus.TOO_MANY_REQUESTS, BUFFER_FULL_MESSAGE);
         }
         if (exception instanceof RequestTimeoutException && Boolean.TRUE.equals(ctx.attr(REQUEST_ACCEPTED))) {
             acknowledgmentTimeoutsCounter.increment();
+            requestTimeoutsCounter.increment();
             return retryableResponse(HttpStatus.TOO_MANY_REQUESTS, ACKNOWLEDGMENT_TIMEOUT_MESSAGE);
         }
         return delegate.handleException(ctx, req, exception);

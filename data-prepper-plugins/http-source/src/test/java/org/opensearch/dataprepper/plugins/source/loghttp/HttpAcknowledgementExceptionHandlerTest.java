@@ -53,6 +53,8 @@ class HttpAcknowledgementExceptionHandlerTest {
     @Mock
     private Counter acknowledgmentTimeoutsCounter;
     @Mock
+    private Counter requestTimeoutsCounter;
+    @Mock
     private ServiceRequestContext serviceRequestContext;
     @Mock
     private HttpRequest httpRequest;
@@ -60,6 +62,7 @@ class HttpAcknowledgementExceptionHandlerTest {
     @BeforeEach
     void setUp() {
         when(pluginMetrics.counter(HttpAcknowledgementExceptionHandler.ACKNOWLEDGMENT_TIMEOUTS)).thenReturn(acknowledgmentTimeoutsCounter);
+        when(pluginMetrics.counter(HttpRequestExceptionHandler.REQUEST_TIMEOUTS)).thenReturn(requestTimeoutsCounter);
     }
 
     private HttpAcknowledgementExceptionHandler createObjectUnderTest() {
@@ -98,6 +101,8 @@ class HttpAcknowledgementExceptionHandlerTest {
 
         assertThat(response.status(), equalTo(HttpStatus.TOO_MANY_REQUESTS));
         assertThat(response.headers().get(HttpHeaderNames.RETRY_AFTER), equalTo(RETRY_AFTER));
+        verify(requestTimeoutsCounter).increment();
+        verify(acknowledgmentTimeoutsCounter, never()).increment();
     }
 
     @Test
@@ -111,6 +116,7 @@ class HttpAcknowledgementExceptionHandlerTest {
         assertThat(response.status(), equalTo(HttpStatus.TOO_MANY_REQUESTS));
         assertThat(response.headers().get(HttpHeaderNames.RETRY_AFTER), equalTo(RETRY_AFTER));
         verify(acknowledgmentTimeoutsCounter).increment();
+        verify(requestTimeoutsCounter).increment();
     }
 
     @Test
@@ -123,6 +129,7 @@ class HttpAcknowledgementExceptionHandlerTest {
 
         assertThat(response, sameInstance(delegated));
         verify(acknowledgmentTimeoutsCounter, never()).increment();
+        verify(requestTimeoutsCounter, never()).increment();
     }
 
     @Test
