@@ -16,6 +16,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.opensearch.dataprepper.metrics.PluginMetrics;
 import org.opensearch.dataprepper.model.event.Event;
 import org.opensearch.dataprepper.model.record.Record;
@@ -186,10 +188,11 @@ class ServiceMapStatefulProcessorAcknowledgementsTest {
         assertThat(secondRelationships, hasSize(firstRelationships.size()));
     }
 
-    @Test
-    void doExecute_store_failure_releases_the_spans_negatively() throws ReflectiveOperationException {
+    @ParameterizedTest
+    @ValueSource(strings = {"currentWindow", "currentTraceGroupWindow"})
+    void doExecute_store_failure_releases_the_spans_negatively(final String windowFieldName) throws ReflectiveOperationException {
         final ServiceMapStatefulProcessor processor = createProcessors(1).get(0);
-        final Field currentWindowField = ServiceMapStatefulProcessor.class.getDeclaredField("currentWindow");
+        final Field currentWindowField = ServiceMapStatefulProcessor.class.getDeclaredField(windowFieldName);
         currentWindowField.setAccessible(true);
         final Object storedWindow = currentWindowField.get(null);
         final MapDbProcessorState<?> failingWindow = mock(MapDbProcessorState.class);
