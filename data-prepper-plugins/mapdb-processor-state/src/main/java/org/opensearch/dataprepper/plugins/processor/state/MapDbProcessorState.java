@@ -6,7 +6,6 @@
 package org.opensearch.dataprepper.plugins.processor.state;
 
 import org.opensearch.dataprepper.processor.state.ProcessorState;
-import com.google.common.primitives.SignedBytes;
 import org.mapdb.BTreeMap;
 import org.mapdb.DBMaker;
 import org.mapdb.Serializer;
@@ -27,7 +26,7 @@ public class MapDbProcessorState<V> implements ProcessorState<byte[], V> {
     private static class SignedByteArraySerializer extends SerializerByteArray {
         @Override
         public int compare(byte[] o1, byte[] o2) {
-            return SignedBytes.lexicographicalComparator().compare(o1, o2);
+            return new BigInteger(o1).compareTo(new BigInteger(o2));
         }
     }
 

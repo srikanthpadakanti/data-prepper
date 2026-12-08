@@ -8,6 +8,8 @@ package org.opensearch.dataprepper.plugins.processor.state;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.File;
 import java.io.IOException;
@@ -16,6 +18,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.BiFunction;
 
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -27,6 +31,25 @@ class MapDbProcessorStateTest extends ProcessorStateTest {
     @BeforeEach
     public void setProcessorState() {
         this.processorState = new MapDbProcessorState<>(temporaryFile, "testDb", 16);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"198e989f6d0b6520,004a5b25092e8e6b", "3bcc93bd64e8c387,704f7231a3dc727f"})
+    void iterate_single_segment_returns_every_key(final String firstKey, final String secondKey) {
+        processorState.put(bytesOf(firstKey), new DataClass(firstKey, 1));
+        processorState.put(bytesOf(secondKey), new DataClass(secondKey, 2));
+
+        final List<String> values = processorState.iterate((key, value) -> value.stringVal, 1, 0);
+
+        assertThat(values, containsInAnyOrder(firstKey, secondKey));
+    }
+
+    private static byte[] bytesOf(final String hex) {
+        final byte[] bytes = new byte[hex.length() / 2];
+        for (int index = 0; index < bytes.length; index++) {
+            bytes[index] = (byte) Integer.parseInt(hex.substring(index * 2, index * 2 + 2), 16);
+        }
+        return bytes;
     }
 
     @Test
