@@ -26,15 +26,16 @@ public class MapDbProcessorState<V> implements ProcessorState<byte[], V> {
     private static class SignedByteArraySerializer extends SerializerByteArray {
         @Override
         public int compare(byte[] o1, byte[] o2) {
-            if (o1.length == 0 || o2.length == 0) {
-                return Integer.compare(o1.length, o2.length);
-            }
-            final int numericComparison = new BigInteger(o1).compareTo(new BigInteger(o2));
+            final int numericComparison = numericValueOf(o1).compareTo(numericValueOf(o2));
             return numericComparison != 0 ? numericComparison : Integer.compare(o1.length, o2.length);
         }
     }
 
     private static final SignedByteArraySerializer SIGNED_BYTE_ARRAY_SERIALIZER = new SignedByteArraySerializer();
+
+    private static BigInteger numericValueOf(final byte[] key) {
+        return key.length == 0 ? BigInteger.ZERO : new BigInteger(key);
+    }
 
     private final BTreeMap<byte[], V> map;
     private final File dbFile;
@@ -109,10 +110,12 @@ public class MapDbProcessorState<V> implements ProcessorState<byte[], V> {
      * @return KeyRange containing the two endpoints
      */
     private KeyRange getIterationEndpoints(final int segments, final int index) {
-        final BigInteger lowEnd = new BigInteger(map.firstKey());
-        final BigInteger highEnd = new BigInteger(map.lastKey());
+        final BigInteger lowEnd = numericValueOf(map.firstKey());
+        final BigInteger highEnd = numericValueOf(map.lastKey());
         final BigInteger step = highEnd.subtract(lowEnd).divide(new BigInteger(String.valueOf(segments)));
-        final byte[] lowIndex = lowEnd.add(step.multiply(new BigInteger(String.valueOf(index)))).toByteArray();
+        final byte[] lowIndex = index == 0 ?
+                map.firstKey() :
+                lowEnd.add(step.multiply(new BigInteger(String.valueOf(index)))).toByteArray();
         final byte[] highIndex =
                 index == segments - 1 ?
                         highEnd.add(new BigInteger("1")).toByteArray() :

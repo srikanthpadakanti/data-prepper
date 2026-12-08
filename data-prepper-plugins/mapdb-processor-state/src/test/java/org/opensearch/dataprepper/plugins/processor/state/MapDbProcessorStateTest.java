@@ -70,6 +70,18 @@ class MapDbProcessorStateTest extends ProcessorStateTest {
         assertThat(values, containsInAnyOrder("one-byte", "two-bytes", "middle", "last"));
     }
 
+    @Test
+    void iterate_segments_return_an_empty_key_exactly_once() {
+        processorState.put(new byte[0], new DataClass("empty", 1));
+        processorState.put(bytesOf("00"), new DataClass("zero", 2));
+        processorState.put(bytesOf("7f"), new DataClass("last", 3));
+
+        final List<String> values = new ArrayList<>(processorState.iterate((key, value) -> value.stringVal, 2, 0));
+        values.addAll(processorState.iterate((key, value) -> value.stringVal, 2, 1));
+
+        assertThat(values, containsInAnyOrder("empty", "zero", "last"));
+    }
+
     private static byte[] bytesOf(final String hex) {
         final byte[] bytes = new byte[hex.length() / 2];
         for (int index = 0; index < bytes.length; index++) {
