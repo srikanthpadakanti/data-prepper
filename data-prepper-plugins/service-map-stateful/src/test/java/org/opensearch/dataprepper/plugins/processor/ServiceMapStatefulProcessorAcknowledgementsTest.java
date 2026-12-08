@@ -277,6 +277,31 @@ class ServiceMapStatefulProcessorAcknowledgementsTest {
     }
 
     @Test
+    void shutdown_that_fails_to_delete_a_window_still_releases_the_windows() throws ReflectiveOperationException {
+        final ServiceMapStatefulProcessor processor = createProcessors(1).get(0);
+        final CountingAcknowledgementSet acknowledgementSet = new CountingAcknowledgementSet();
+        final List<Record<Event>> spans = spansIn(acknowledgementSet, 1);
+        processor.doExecute(spans);
+        spans.forEach(span -> span.getData().getEventHandle().release(true));
+        final Field previousWindowField = ServiceMapStatefulProcessor.class.getDeclaredField("previousWindow");
+        previousWindowField.setAccessible(true);
+        final Object storedWindow = previousWindowField.get(null);
+        final MapDbProcessorState<?> failingWindow = mock(MapDbProcessorState.class);
+        doThrow(IllegalStateException.class).when(failingWindow).delete();
+        processors.clear();
+        try {
+            previousWindowField.set(null, failingWindow);
+            assertThrows(IllegalStateException.class, processor::shutdown);
+            assertThat(acknowledgementSet.isDone(), equalTo(true));
+            assertThat(acknowledgementSet.getResult(), equalTo(false));
+        } finally {
+            previousWindowField.set(null, storedWindow);
+            previousWindowField.setAccessible(false);
+            processor.shutdown();
+        }
+    }
+
+    @Test
     void shutdown_with_unevaluated_spans_releases_the_windows_negatively() {
         final ServiceMapStatefulProcessor processor = createProcessors(1).get(0);
         final CountingAcknowledgementSet acknowledgementSet = new CountingAcknowledgementSet();

@@ -347,13 +347,13 @@ public class ServiceMapStatefulProcessor extends AbstractProcessor<Record<Event>
     @Override
     public void shutdown() {
         final boolean everySpanEvaluated = currentWindow.size() == 0;
+        windowAcknowledgements.releaseAll(everySpanEvaluated);
         previousWindow.delete();
         currentWindow.delete();
         previousTraceGroupWindow.delete();
         currentTraceGroupWindow.delete();
         previousIsolatedServiceNodes.clear();
         currentIsolatedServiceNodes.clear();
-        windowAcknowledgements.releaseAll(everySpanEvaluated);
     }
 
     private void processIsolatedServiceMapNodes(final Collection<Record<Event>> serviceDependencyRecords) {

@@ -2511,6 +2511,30 @@ class OTelApmServiceMapProcessorTest extends BaseDataPrepperPluginStandardTestSu
     }
 
     @Test
+    void shutdown_that_fails_to_delete_a_window_still_releases_the_windows() throws ReflectiveOperationException {
+        final OTelApmServiceMapProcessor proc = newFlushingProcessor("acks-shutdown-delete-failure-");
+        final CountingAcknowledgementSet acknowledgementSet = new CountingAcknowledgementSet();
+        final List<Record<Event>> spans = clientAndServerSpansIn(acknowledgementSet);
+        proc.doExecute(spans);
+        spans.forEach(span -> span.getData().getEventHandle().release(true));
+        final Field previousWindowField = OTelApmServiceMapProcessor.class.getDeclaredField("previousWindow");
+        previousWindowField.setAccessible(true);
+        final Object storedWindow = previousWindowField.get(null);
+        final MapDbProcessorState<?> failingWindow = mock(MapDbProcessorState.class);
+        doThrow(IllegalStateException.class).when(failingWindow).delete();
+        try {
+            previousWindowField.set(null, failingWindow);
+            assertThrows(IllegalStateException.class, proc::shutdown);
+            assertThat(acknowledgementSet.isDone(), equalTo(true));
+            assertThat(acknowledgementSet.getResult(), equalTo(false));
+        } finally {
+            previousWindowField.set(null, storedWindow);
+            previousWindowField.setAccessible(false);
+            proc.shutdown();
+        }
+    }
+
+    @Test
     void shutdown_with_unevaluated_spans_releases_the_windows_negatively() {
         final OTelApmServiceMapProcessor proc = newFlushingProcessor("acks-shutdown-early-");
         final CountingAcknowledgementSet acknowledgementSet = new CountingAcknowledgementSet();

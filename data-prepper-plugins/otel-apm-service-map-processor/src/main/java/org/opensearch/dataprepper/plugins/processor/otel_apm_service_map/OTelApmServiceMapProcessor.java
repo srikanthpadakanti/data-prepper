@@ -351,6 +351,7 @@ public class OTelApmServiceMapProcessor extends AbstractProcessor<Record<Event>,
     @Override
     public void shutdown() {
         final boolean everySpanEvaluated = currentWindow.size() == 0 && (nextWindow == null || nextWindow.size() == 0);
+        windowAcknowledgements.releaseAll(everySpanEvaluated);
         previousWindow.delete();
         currentWindow.delete();
         if (nextWindow != null) {
@@ -359,7 +360,6 @@ public class OTelApmServiceMapProcessor extends AbstractProcessor<Record<Event>,
         if (platformRegistry != null) {
             platformRegistry.clear();
         }
-        windowAcknowledgements.releaseAll(everySpanEvaluated);
         processorsCreated.set(0);
         allThreadsCyclicBarrier.reset();
     }
