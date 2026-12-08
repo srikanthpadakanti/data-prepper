@@ -218,7 +218,6 @@ public class ServiceMapStatefulProcessor extends AbstractProcessor<Record<Event>
         LOG.debug("Evaluating service map edges");
         final Collection<Record<Event>> serviceDependencyRecords = new HashSet<>();
         try {
-
             serviceDependencyRecords.addAll(iterateProcessorState(previousWindow));
             serviceDependencyRecords.addAll(iterateProcessorState(currentWindow));
             LOG.debug("Done evaluating service map edges");
