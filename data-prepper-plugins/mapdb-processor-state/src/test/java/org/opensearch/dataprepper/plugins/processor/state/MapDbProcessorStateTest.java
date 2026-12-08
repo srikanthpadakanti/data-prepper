@@ -13,6 +13,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
@@ -20,6 +21,7 @@ import java.util.function.BiFunction;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -42,6 +44,30 @@ class MapDbProcessorStateTest extends ProcessorStateTest {
         final List<String> values = processorState.iterate((key, value) -> value.stringVal, 1, 0);
 
         assertThat(values, containsInAnyOrder(firstKey, secondKey));
+    }
+
+    @Test
+    void put_keeps_keys_with_the_same_numeric_value_and_different_lengths_apart() {
+        processorState.put(bytesOf("0000000000000001"), new DataClass("short", 1));
+        processorState.put(bytesOf("00000000000000000000000000000001"), new DataClass("long", 2));
+        processorState.put(new byte[0], new DataClass("empty", 3));
+
+        assertThat(processorState.size(), equalTo(3L));
+        assertThat(processorState.get(bytesOf("0000000000000001")).stringVal, equalTo("short"));
+        assertThat(processorState.get(bytesOf("00000000000000000000000000000001")).stringVal, equalTo("long"));
+    }
+
+    @Test
+    void iterate_segments_return_keys_with_the_same_numeric_value_exactly_once() {
+        processorState.put(bytesOf("01"), new DataClass("one-byte", 1));
+        processorState.put(bytesOf("0001"), new DataClass("two-bytes", 2));
+        processorState.put(bytesOf("40"), new DataClass("middle", 3));
+        processorState.put(bytesOf("7f"), new DataClass("last", 4));
+
+        final List<String> values = new ArrayList<>(processorState.iterate((key, value) -> value.stringVal, 2, 0));
+        values.addAll(processorState.iterate((key, value) -> value.stringVal, 2, 1));
+
+        assertThat(values, containsInAnyOrder("one-byte", "two-bytes", "middle", "last"));
     }
 
     private static byte[] bytesOf(final String hex) {

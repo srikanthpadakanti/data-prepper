@@ -26,7 +26,11 @@ public class MapDbProcessorState<V> implements ProcessorState<byte[], V> {
     private static class SignedByteArraySerializer extends SerializerByteArray {
         @Override
         public int compare(byte[] o1, byte[] o2) {
-            return new BigInteger(o1).compareTo(new BigInteger(o2));
+            if (o1.length == 0 || o2.length == 0) {
+                return Integer.compare(o1.length, o2.length);
+            }
+            final int numericComparison = new BigInteger(o1).compareTo(new BigInteger(o2));
+            return numericComparison != 0 ? numericComparison : Integer.compare(o1.length, o2.length);
         }
     }
 
