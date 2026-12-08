@@ -61,6 +61,7 @@ class ServiceMapStatefulProcessorAcknowledgementsTest {
     private static final long FIRST_ROTATION_MILLIS = START_MILLIS + WINDOW_DURATION_MILLIS + 10;
     private static final long SECOND_ROTATION_MILLIS = FIRST_ROTATION_MILLIS + WINDOW_DURATION_MILLIS + 10;
     private static final int TRACE_COUNT = 20;
+    private static final int FIRST_ID_PREFIX = 0x10;
 
     @TempDir
     private File tempDir;
@@ -68,6 +69,7 @@ class ServiceMapStatefulProcessorAcknowledgementsTest {
     private Clock clock;
     private final List<ServiceMapStatefulProcessor> processors = new ArrayList<>();
     private ExecutorService executorService;
+    private int nextTrace;
 
     @BeforeEach
     void setUp() throws ReflectiveOperationException {
@@ -342,14 +344,15 @@ class ServiceMapStatefulProcessorAcknowledgementsTest {
         return results;
     }
 
-    private static List<Record<Event>> spansIn(final CountingAcknowledgementSet acknowledgementSet, final int traceCount) {
+    private List<Record<Event>> spansIn(final CountingAcknowledgementSet acknowledgementSet, final int traceCount) {
         final List<Record<Event>> spans = new ArrayList<>();
         for (int trace = 0; trace < traceCount; trace++) {
-            final String traceId = Hex.encodeHexString(ServiceMapTestUtils.getRandomBytes(16));
+            final int idPrefix = FIRST_ID_PREFIX + nextTrace++;
+            final String traceId = String.format("%02x%030x", idPrefix, 1);
             final Span parent = ServiceMapTestUtils.getSpan("frontend", "checkout",
-                    Hex.encodeHexString(ServiceMapTestUtils.getRandomBytes(8)), "", traceId, SpanKind.SPAN_KIND_CLIENT);
+                    String.format("%02x%014x", idPrefix, 1), "", traceId, SpanKind.SPAN_KIND_CLIENT);
             final Span child = ServiceMapTestUtils.getSpan("cart", "get_items",
-                    Hex.encodeHexString(ServiceMapTestUtils.getRandomBytes(8)), parent.getSpanId(), traceId,
+                    String.format("%02x%014x", idPrefix, 2), parent.getSpanId(), traceId,
                     SpanKind.SPAN_KIND_SERVER);
             acknowledgementSet.add(parent.getEventHandle());
             acknowledgementSet.add(child.getEventHandle());
