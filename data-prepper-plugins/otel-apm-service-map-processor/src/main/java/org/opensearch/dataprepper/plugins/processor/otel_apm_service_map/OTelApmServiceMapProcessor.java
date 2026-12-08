@@ -53,6 +53,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import org.opensearch.dataprepper.model.host.HostContext;
+import org.opensearch.dataprepper.plugins.processor.state.WindowAcknowledgements;
 
 import java.time.Clock;
 import java.time.Duration;

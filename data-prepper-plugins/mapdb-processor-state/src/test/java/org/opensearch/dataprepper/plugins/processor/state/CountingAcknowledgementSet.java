@@ -8,7 +8,7 @@
  *
  */
 
-package org.opensearch.dataprepper.plugins.processor;
+package org.opensearch.dataprepper.plugins.processor.state;
 
 import org.opensearch.dataprepper.model.acknowledgements.AcknowledgementSet;
 import org.opensearch.dataprepper.model.acknowledgements.ProgressCheck;
@@ -21,7 +21,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Consumer;
 
-class CountingAcknowledgementSet implements AcknowledgementSet {
+public class CountingAcknowledgementSet implements AcknowledgementSet {
     private final Map<EventHandle, Integer> pending = new HashMap<>();
     private boolean result = true;
 
@@ -51,11 +51,11 @@ class CountingAcknowledgementSet implements AcknowledgementSet {
         return true;
     }
 
-    boolean isDone() {
+    public boolean isDone() {
         return pending.isEmpty();
     }
 
-    boolean getResult() {
+    public boolean getResult() {
         return result;
     }
 

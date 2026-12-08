@@ -22,6 +22,7 @@ import org.opensearch.dataprepper.metrics.PluginMetrics;
 import org.opensearch.dataprepper.model.event.Event;
 import org.opensearch.dataprepper.model.record.Record;
 import org.opensearch.dataprepper.model.trace.Span;
+import org.opensearch.dataprepper.plugins.processor.state.CountingAcknowledgementSet;
 import org.opensearch.dataprepper.plugins.processor.state.MapDbProcessorState;
 
 import java.io.File;

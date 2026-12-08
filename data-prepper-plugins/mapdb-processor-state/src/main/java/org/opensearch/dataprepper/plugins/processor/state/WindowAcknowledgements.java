@@ -8,7 +8,7 @@
  *
  */
 
-package org.opensearch.dataprepper.plugins.processor.otel_apm_service_map;
+package org.opensearch.dataprepper.plugins.processor.state;
 
 import org.opensearch.dataprepper.model.event.Event;
 import org.opensearch.dataprepper.model.event.EventHandle;
@@ -23,10 +23,19 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
-class WindowAcknowledgements {
+/**
+ * Holds the acknowledgements of the input events of a windowed processor until the windows that hold them retire
+ * and the events emitted from those windows are released.
+ */
+public class WindowAcknowledgements {
     private final List<Window> windows;
 
-    WindowAcknowledgements(final int windowCount) {
+    /**
+     * Creates the windows.
+     *
+     * @param windowCount the number of windows an input event stays held for
+     */
+    public WindowAcknowledgements(final int windowCount) {
         if (windowCount < 1) {
             throw new IllegalArgumentException("windowCount must be at least 1");
         }
@@ -36,7 +45,12 @@ class WindowAcknowledgements {
         }
     }
 
-    synchronized void attachToNewestWindow(final Event event) {
+    /**
+     * Holds the acknowledgement of an input event in the newest window.
+     *
+     * @param event the input event
+     */
+    public synchronized void attachToNewestWindow(final Event event) {
         final EventHandle eventHandle = event.getEventHandle();
         if (eventHandle instanceof InternalEventHandle && ((InternalEventHandle) eventHandle).hasAcknowledgementSet()) {
             ((InternalEventHandle) eventHandle).acquireReference();
@@ -44,7 +58,12 @@ class WindowAcknowledgements {
         }
     }
 
-    void releaseAsFailed(final Event event) {
+    /**
+     * Releases an input event as failed without holding it.
+     *
+     * @param event the input event
+     */
+    public void releaseAsFailed(final Event event) {
         final EventHandle eventHandle = event.getEventHandle();
         if (eventHandle instanceof InternalEventHandle && ((InternalEventHandle) eventHandle).hasAcknowledgementSet()) {
             ((InternalEventHandle) eventHandle).acquireReference();
@@ -52,7 +71,12 @@ class WindowAcknowledgements {
         }
     }
 
-    synchronized void holdUntilReleased(final Collection<Record<Event>> records) {
+    /**
+     * Keeps every window that holds events from releasing until the given emitted records are released.
+     *
+     * @param records the records emitted from the windows
+     */
+    public synchronized void holdUntilReleased(final Collection<Record<Event>> records) {
         final List<Window> windowsHoldingEvents = windows.stream()
                 .filter(Window::holdsEvents)
                 .collect(Collectors.toList());
@@ -80,12 +104,20 @@ class WindowAcknowledgements {
         }
     }
 
-    synchronized void rotate() {
+    /**
+     * Retires the oldest window and opens a new one.
+     */
+    public synchronized void rotate() {
         windows.remove(0).release();
         windows.add(new Window());
     }
 
-    synchronized void releaseAll(final boolean result) {
+    /**
+     * Retires every window.
+     *
+     * @param result false to release every held event as failed
+     */
+    public synchronized void releaseAll(final boolean result) {
         for (int index = 0; index < windows.size(); index++) {
             final Window window = windows.set(index, new Window());
             if (!result) {

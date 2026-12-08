@@ -23,6 +23,7 @@ import com.google.common.collect.Sets;
 import com.google.common.primitives.SignedBytes;
 import org.apache.commons.codec.binary.Hex;
 import org.opensearch.dataprepper.plugins.processor.state.MapDbProcessorState;
+import org.opensearch.dataprepper.plugins.processor.state.WindowAcknowledgements;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
