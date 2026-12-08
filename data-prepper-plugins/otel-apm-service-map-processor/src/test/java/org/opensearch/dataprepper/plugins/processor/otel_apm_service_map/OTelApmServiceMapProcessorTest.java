@@ -51,6 +51,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.BrokenBarrierException;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
@@ -2550,6 +2552,32 @@ class OTelApmServiceMapProcessorTest extends BaseDataPrepperPluginStandardTestSu
         } finally {
             proc.shutdown();
         }
+    }
+
+    @Test
+    void doExecute_evaluation_failure_releases_the_emitted_events_negatively() throws Exception {
+        final OTelApmServiceMapProcessor proc = newFlushingProcessor("acks-evaluation-failure-");
+        final Field barrierField = OTelApmServiceMapProcessor.class.getDeclaredField("allThreadsCyclicBarrier");
+        barrierField.setAccessible(true);
+        final Object storedBarrier = barrierField.get(null);
+        final CyclicBarrier failingBarrier = mock(CyclicBarrier.class);
+        when(failingBarrier.await()).thenReturn(0).thenThrow(new BrokenBarrierException());
+        final CountingAcknowledgementSet acknowledgementSet = new CountingAcknowledgementSet();
+        final List<Record<Event>> spans = clientAndServerSpansIn(acknowledgementSet);
+        try {
+            proc.doExecute(spans);
+            spans.forEach(span -> span.getData().getEventHandle().release(true));
+            proc.doExecute(Collections.emptyList());
+            barrierField.set(null, failingBarrier);
+            assertThrows(RuntimeException.class, () -> proc.doExecute(Collections.emptyList()));
+        } finally {
+            barrierField.set(null, storedBarrier);
+            barrierField.setAccessible(false);
+            proc.shutdown();
+        }
+
+        assertThat(acknowledgementSet.isDone(), equalTo(true));
+        assertThat(acknowledgementSet.getResult(), equalTo(false));
     }
 
     @Test

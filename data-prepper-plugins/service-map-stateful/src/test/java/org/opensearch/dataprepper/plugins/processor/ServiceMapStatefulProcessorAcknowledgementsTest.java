@@ -35,6 +35,8 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.BrokenBarrierException;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -47,6 +49,7 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -187,6 +190,30 @@ class ServiceMapStatefulProcessorAcknowledgementsTest {
 
         assertThat(firstRelationships, not(empty()));
         assertThat(secondRelationships, hasSize(firstRelationships.size()));
+    }
+
+    @Test
+    void doExecute_evaluation_failure_releases_the_relationships_negatively() throws Exception {
+        final ServiceMapStatefulProcessor processor = createProcessors(1).get(0);
+        processor.doExecute(spansIn(new CountingAcknowledgementSet(), 1));
+        final Field barrierField = ServiceMapStatefulProcessor.class.getDeclaredField("allThreadsCyclicBarrier");
+        barrierField.setAccessible(true);
+        final Object storedBarrier = barrierField.get(null);
+        final CyclicBarrier failingBarrier = mock(CyclicBarrier.class);
+        when(failingBarrier.await()).thenThrow(new BrokenBarrierException());
+        when(clock.millis()).thenReturn(FIRST_ROTATION_MILLIS);
+        try {
+            barrierField.set(null, failingBarrier);
+            assertThrows(RuntimeException.class, () -> processor.doExecute(Collections.emptyList()));
+        } finally {
+            barrierField.set(null, storedBarrier);
+            barrierField.setAccessible(false);
+        }
+
+        when(clock.millis()).thenReturn(SECOND_ROTATION_MILLIS);
+        final Collection<Record<Event>> relationships = processor.doExecute(Collections.emptyList());
+
+        assertThat(relationships, not(empty()));
     }
 
     @ParameterizedTest
