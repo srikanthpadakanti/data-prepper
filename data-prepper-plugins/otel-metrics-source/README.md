@@ -33,6 +33,8 @@ source:
 
 Data Prepper replies with a `RetryInfo` specifying how long to wait for the next request in case backpressure builds up. The retry information is implemented as exponential backoff, with a max delay of `retry_info.max_delay`.
 
+Over gRPC, a request that is larger than the buffer capacity is answered with `RESOURCE_EXHAUSTED` without a `RetryInfo`, because retrying it cannot succeed.
+
 ```yaml
 source:
   otel_trace_source:
