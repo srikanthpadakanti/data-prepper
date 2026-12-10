@@ -15,11 +15,13 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.BiFunction;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -80,6 +82,18 @@ class MapDbProcessorStateTest extends ProcessorStateTest {
         values.addAll(processorState.iterate((key, value) -> value.stringVal, 2, 1));
 
         assertThat(values, containsInAnyOrder("empty", "zero", "last"));
+    }
+
+    @Test
+    void iterate_returns_keys_in_signed_numeric_order_then_by_length() {
+        final List<String> keysInOrder = List.of("ff00", "80", "ff", "ffff", "", "00", "0000", "7f", "00ff", "0100");
+        final List<String> shuffledKeys = new ArrayList<>(keysInOrder);
+        Collections.reverse(shuffledKeys);
+        shuffledKeys.forEach(key -> processorState.put(bytesOf(key), new DataClass(key, 1)));
+
+        final List<String> values = processorState.iterate((key, value) -> value.stringVal);
+
+        assertThat(values, contains(keysInOrder.toArray()));
     }
 
     private static byte[] bytesOf(final String hex) {

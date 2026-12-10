@@ -26,8 +26,22 @@ public class MapDbProcessorState<V> implements ProcessorState<byte[], V> {
     private static class SignedByteArraySerializer extends SerializerByteArray {
         @Override
         public int compare(byte[] o1, byte[] o2) {
-            final int numericComparison = numericValueOf(o1).compareTo(numericValueOf(o2));
-            return numericComparison != 0 ? numericComparison : Integer.compare(o1.length, o2.length);
+            final int length = Math.max(o1.length, o2.length);
+            for (int position = 0; position < length; position++) {
+                final int comparison = Integer.compare(byteAt(o1, position, length), byteAt(o2, position, length));
+                if (comparison != 0) {
+                    return comparison;
+                }
+            }
+            return Integer.compare(o1.length, o2.length);
+        }
+
+        private static int byteAt(final byte[] key, final int position, final int length) {
+            final int offset = length - key.length;
+            final int unsignedValue = position < offset
+                    ? (key.length > 0 && key[0] < 0 ? 0xFF : 0x00)
+                    : key[position - offset] & 0xFF;
+            return position == 0 ? (byte) unsignedValue : unsignedValue;
         }
     }
 
@@ -110,12 +124,13 @@ public class MapDbProcessorState<V> implements ProcessorState<byte[], V> {
      * @return KeyRange containing the two endpoints
      */
     private KeyRange getIterationEndpoints(final int segments, final int index) {
-        final BigInteger lowEnd = numericValueOf(map.firstKey());
+        final byte[] firstKey = map.firstKey();
+        final BigInteger lowEnd = numericValueOf(firstKey);
         final BigInteger highEnd = numericValueOf(map.lastKey());
-        final BigInteger step = highEnd.subtract(lowEnd).divide(new BigInteger(String.valueOf(segments)));
+        final BigInteger step = highEnd.subtract(lowEnd).divide(BigInteger.valueOf(segments));
         final byte[] lowIndex = index == 0 ?
-                map.firstKey() :
-                lowEnd.add(step.multiply(new BigInteger(String.valueOf(index)))).toByteArray();
+                firstKey :
+                lowEnd.add(step.multiply(BigInteger.valueOf(index))).toByteArray();
         final byte[] highIndex =
                 index == segments - 1 ?
                         highEnd.add(new BigInteger("1")).toByteArray() :
