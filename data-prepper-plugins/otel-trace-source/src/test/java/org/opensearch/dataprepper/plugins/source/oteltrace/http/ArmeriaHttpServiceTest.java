@@ -26,6 +26,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.CompletionException;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -103,10 +104,9 @@ class ArmeriaHttpServiceTest {
         serviceRequestContext = mock(ServiceRequestContext.class);
         requestProcessDuration = mock(Timer.class);
         doAnswer(invocation -> {
-            Runnable f = invocation.getArgument(0);
-            f.run();
-            return null;
-        }).when(requestProcessDuration).record(any(Runnable.class));
+            final Supplier<?> supplier = invocation.getArgument(0);
+            return supplier.get();
+        }).when(requestProcessDuration).record(any(Supplier.class));
         when(pluginMetrics.counter(ArmeriaHttpService.REQUESTS_RECEIVED)).thenReturn(requestsReceivedCounter);
         when(pluginMetrics.counter(ArmeriaHttpService.SUCCESS_REQUESTS)).thenReturn(successRequestsCounter);
         when(pluginMetrics.summary(ArmeriaHttpService.PAYLOAD_SIZE)).thenReturn(payloadSizeSummary);
