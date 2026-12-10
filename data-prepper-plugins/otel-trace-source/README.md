@@ -144,6 +144,12 @@ curl -k -H 'Content-Type: application/json; charset=utf-8'  -d '{"resourceSpans"
 - `badRequests`: measures total number of requests with invalid format processed by otel trace source plugin.
 - `requestsTooLarge`: measures total number of requests of which the number of spans in the content is larger than the buffer capacity.
 - `internalServerError`: measures total number of requests processed by otel trace source with custom exception type.
+- `requestsAcknowledged`: measures total number of requests whose events were all positively acknowledged by the sinks, including requests that timed out before the acknowledgment arrived. Only emitted when `acknowledgments` is `true`. `successRequests` counts only the requests that were answered with a success response.
+- `requestsNegativelyAcknowledged`: measures total number of requests whose events were negatively acknowledged by a sink. Only emitted when `acknowledgments` is `true`.
+- `requestsRejectedShuttingDown`: measures total number of requests rejected because the source is shutting down. Only emitted when `acknowledgments` is `true`.
+
+### Gauge
+- `requestsPendingAcknowledgement`: the number of requests currently waiting for their events to be acknowledged. Only emitted when `acknowledgments` is `true`.
 
 ### Timer
 - `requestProcessDuration`: measures latency of requests processed by otel trace source plugin in seconds.

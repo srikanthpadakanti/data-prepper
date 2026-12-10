@@ -55,6 +55,12 @@ source:
 ### Counter
 - `requestTimeouts`: measures total number of requests that time out.
 - `requestsReceived`: measures total number of requests received by otel metrics source.
+- `requestsAcknowledged`: measures total number of requests whose events were all positively acknowledged by the sinks, including requests that timed out before the acknowledgment arrived. Only emitted when `acknowledgments` is `true`. `successRequests` counts only the requests that were answered with a success response.
+- `requestsNegativelyAcknowledged`: measures total number of requests whose events were negatively acknowledged by a sink. Only emitted when `acknowledgments` is `true`.
+- `requestsRejectedShuttingDown`: measures total number of requests rejected because the source is shutting down. Only emitted when `acknowledgments` is `true`.
+
+### Gauge
+- `requestsPendingAcknowledgement`: the number of requests currently waiting for their events to be acknowledged. Only emitted when `acknowledgments` is `true`.
 
 ## Developer Guide
 This plugin is compatible with Java 8. See 
