@@ -48,8 +48,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -304,16 +306,33 @@ public class PipelineTransformer {
 
     private void enableAcknowledgementsOnForwardToPipelines(final Map<String, Pipeline> pipelineMap,
                                                            final Map<String, HeadlessPipeline> headlessPipelines) {
-        final boolean acknowledgementsEnabled = pipelineMap.entrySet().stream()
-                .filter(pipelineEntry -> !headlessPipelines.containsKey(pipelineEntry.getKey()))
-                .anyMatch(pipelineEntry -> pipelineEntry.getValue().areAcknowledgementsEnabled());
-        if (!acknowledgementsEnabled) {
-            return;
-        }
         final String failurePipelineName = dataPrepperConfiguration.getFailurePipelineName();
-        headlessPipelines.keySet().stream()
-                .filter(pipelineName -> !pipelineName.equals(failurePipelineName))
-                .forEach(pipelineName -> pipelineMap.get(pipelineName).setAcknowledgementsEnabled(true));
+        final Set<String> visitedPipelineNames = new HashSet<>();
+        final Deque<String> pipelineNamesToVisit = new ArrayDeque<>();
+        strictAcknowledgementPipelineNames.stream()
+                .filter(pipelineMap::containsKey)
+                .forEach(pipelineNamesToVisit::add);
+        while (!pipelineNamesToVisit.isEmpty()) {
+            final String pipelineName = pipelineNamesToVisit.poll();
+            if (!visitedPipelineNames.add(pipelineName)) {
+                continue;
+            }
+            forwardToPipelineNames(pipelineMap.get(pipelineName)).stream()
+                    .filter(headlessPipelines::containsKey)
+                    .filter(forwardToPipelineName -> !forwardToPipelineName.equals(failurePipelineName))
+                    .forEach(forwardToPipelineName -> {
+                        pipelineMap.get(forwardToPipelineName).setAcknowledgementsEnabled(true);
+                        pipelineNamesToVisit.add(forwardToPipelineName);
+                    });
+        }
+    }
+
+    private Set<String> forwardToPipelineNames(final Pipeline pipeline) {
+        return pipeline.getSinks().stream()
+                .map(sinkToSinkContextMap::get)
+                .filter(Objects::nonNull)
+                .flatMap(sinkContext -> sinkContext.getForwardToPipelines().keySet().stream())
+                .collect(Collectors.toSet());
     }
 
     private void wireFailurePipeline(final Map<String, Pipeline> pipelineMap) {
