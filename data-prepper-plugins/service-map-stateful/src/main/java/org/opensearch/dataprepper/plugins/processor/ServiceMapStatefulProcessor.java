@@ -76,6 +76,7 @@ public class ServiceMapStatefulProcessor extends AbstractProcessor<Record<Event>
     private static volatile Set<ServiceNodeData> previousIsolatedServiceNodes;
     private static volatile Set<ServiceNodeData> currentIsolatedServiceNodes;
     private static volatile WindowAcknowledgements windowAcknowledgements;
+    private static volatile boolean shutdownRequested;
     //TODO: Consider keeping this state in a db
     private static final Set<ServiceMapRelationship> RELATIONSHIP_STATE = Sets.newConcurrentHashSet();
     private static File dbPath;
@@ -117,6 +118,7 @@ public class ServiceMapStatefulProcessor extends AbstractProcessor<Record<Event>
             currentIsolatedServiceNodes = Sets.newConcurrentHashSet();
             previousIsolatedServiceNodes = Sets.newConcurrentHashSet();
             windowAcknowledgements = new WindowAcknowledgements(LIVE_WINDOWS);
+            shutdownRequested = false;
 
             allThreadsCyclicBarrier = new CyclicBarrier(processWorkers);
         }
@@ -336,24 +338,27 @@ public class ServiceMapStatefulProcessor extends AbstractProcessor<Record<Event>
 
     @Override
     public void prepareForShutdown() {
-        previousTimestamp = 0L;
+        shutdownRequested = true;
     }
 
     @Override
     public boolean isReadyForShutdown() {
-        return currentWindow.size() == 0;
+        return everySpanEvaluated();
     }
 
     @Override
     public void shutdown() {
-        final boolean everySpanEvaluated = currentWindow.size() == 0;
-        windowAcknowledgements.releaseAll(everySpanEvaluated);
+        windowAcknowledgements.releaseAll(everySpanEvaluated());
         previousWindow.delete();
         currentWindow.delete();
         previousTraceGroupWindow.delete();
         currentTraceGroupWindow.delete();
         previousIsolatedServiceNodes.clear();
         currentIsolatedServiceNodes.clear();
+    }
+
+    private static boolean everySpanEvaluated() {
+        return currentWindow.size() == 0 && previousIsolatedServiceNodes.isEmpty();
     }
 
     private void processIsolatedServiceMapNodes(final Collection<Record<Event>> serviceDependencyRecords) {
@@ -440,7 +445,7 @@ public class ServiceMapStatefulProcessor extends AbstractProcessor<Record<Event>
      * @return Boolean indicating whether the window duration has lapsed
      */
     private boolean windowDurationHasPassed() {
-        if ((clock.millis() - previousTimestamp) >= windowDurationMillis) {
+        if (shutdownRequested || (clock.millis() - previousTimestamp) >= windowDurationMillis) {
             return true;
         }
         return false;

@@ -304,6 +304,33 @@ class ServiceMapStatefulProcessorAcknowledgementsTest {
     }
 
     @Test
+    void prepareForShutdown_emits_isolated_service_nodes_before_the_processor_is_ready_for_shutdown() {
+        final ServiceMapStatefulProcessor processor = createProcessors(1).get(0);
+        final CountingAcknowledgementSet acknowledgementSet = new CountingAcknowledgementSet();
+        final Span loneSpan = ServiceMapTestUtils.getSpan("frontend", "checkout",
+                String.format("%02x%014x", FIRST_ID_PREFIX, 1), "", String.format("%02x%030x", FIRST_ID_PREFIX, 1),
+                SpanKind.SPAN_KIND_SERVER);
+        acknowledgementSet.add(loneSpan.getEventHandle());
+        processor.doExecute(Collections.singletonList(new Record<>(loneSpan)));
+        loneSpan.getEventHandle().release(true);
+
+        processor.prepareForShutdown();
+        final List<Record<Event>> relationships = new ArrayList<>();
+        for (int round = 0; round < 5 && !processor.isReadyForShutdown(); round++) {
+            relationships.addAll(processor.doExecute(Collections.emptyList()));
+        }
+
+        assertThat(processor.isReadyForShutdown(), equalTo(true));
+        assertThat(relationships, not(empty()));
+        relationships.forEach(relationship -> relationship.getData().getEventHandle().release(true));
+        processors.clear();
+        processor.shutdown();
+
+        assertThat(acknowledgementSet.isDone(), equalTo(true));
+        assertThat(acknowledgementSet.getResult(), equalTo(true));
+    }
+
+    @Test
     void shutdown_with_unevaluated_spans_releases_the_windows_negatively() {
         final ServiceMapStatefulProcessor processor = createProcessors(1).get(0);
         final CountingAcknowledgementSet acknowledgementSet = new CountingAcknowledgementSet();
