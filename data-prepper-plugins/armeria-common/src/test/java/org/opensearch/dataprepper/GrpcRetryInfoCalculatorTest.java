@@ -13,6 +13,8 @@ import com.google.protobuf.Any;
 import com.google.protobuf.ByteString;
 import com.google.rpc.RetryInfo;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.time.Duration;
 import java.util.Collections;
@@ -94,31 +96,19 @@ public class GrpcRetryInfoCalculatorTest {
         Thread.sleep((retryInfo.getRetryDelay().getNanos() / 1_000_000) + 200 );
     }
 
-    @Test
-    void toRetryAfterSeconds_rounds_partial_seconds_up() {
+    @ParameterizedTest
+    @CsvSource({
+            "2, 1, 3",
+            "0, 100000000, 1",
+            "4, 0, 4"
+    })
+    void toRetryAfterSeconds_rounds_the_retry_delay_up_to_whole_seconds_of_at_least_one(
+            final long seconds, final int nanos, final String expectedRetryAfter) {
         final RetryInfo retryInfo = RetryInfo.newBuilder()
-                .setRetryDelay(RetryInfo.getDefaultInstance().getRetryDelay().toBuilder().setSeconds(2).setNanos(1))
+                .setRetryDelay(RetryInfo.getDefaultInstance().getRetryDelay().toBuilder().setSeconds(seconds).setNanos(nanos))
                 .build();
 
-        assertThat(RetryInfoCalculator.toRetryAfterSeconds(List.of(Any.pack(retryInfo))), equalTo("3"));
-    }
-
-    @Test
-    void toRetryAfterSeconds_with_delay_below_one_second_returns_one() {
-        final RetryInfo retryInfo = RetryInfo.newBuilder()
-                .setRetryDelay(RetryInfo.getDefaultInstance().getRetryDelay().toBuilder().setNanos(100_000_000))
-                .build();
-
-        assertThat(RetryInfoCalculator.toRetryAfterSeconds(List.of(Any.pack(retryInfo))), equalTo("1"));
-    }
-
-    @Test
-    void toRetryAfterSeconds_with_whole_seconds_returns_them() {
-        final RetryInfo retryInfo = RetryInfo.newBuilder()
-                .setRetryDelay(RetryInfo.getDefaultInstance().getRetryDelay().toBuilder().setSeconds(4))
-                .build();
-
-        assertThat(RetryInfoCalculator.toRetryAfterSeconds(List.of(Any.pack(retryInfo))), equalTo("4"));
+        assertThat(RetryInfoCalculator.toRetryAfterSeconds(List.of(Any.pack(retryInfo))), equalTo(expectedRetryAfter));
     }
 
     @Test
