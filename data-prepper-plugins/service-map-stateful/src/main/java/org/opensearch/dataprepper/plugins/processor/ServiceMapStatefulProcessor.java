@@ -241,19 +241,12 @@ public class ServiceMapStatefulProcessor extends AbstractProcessor<Record<Event>
 
             return serviceDependencyRecords;
         } catch (InterruptedException | BrokenBarrierException e) {
-            releaseAsFailed(serviceDependencyRecords);
+            windowAcknowledgements.releaseEmittedAsFailed(serviceDependencyRecords);
             throw new RuntimeException(e);
         } catch (final RuntimeException e) {
-            releaseAsFailed(serviceDependencyRecords);
+            windowAcknowledgements.releaseEmittedAsFailed(serviceDependencyRecords);
             throw e;
         }
-    }
-
-    private static void releaseAsFailed(final Collection<Record<Event>> records) {
-        records.stream()
-                .map(record -> record.getData().getEventHandle())
-                .filter(Objects::nonNull)
-                .forEach(eventHandle -> eventHandle.release(false));
     }
 
     private Collection<Record<Event>> iterateProcessorState(final MapDbProcessorState<ServiceMapStateData> processorState) {

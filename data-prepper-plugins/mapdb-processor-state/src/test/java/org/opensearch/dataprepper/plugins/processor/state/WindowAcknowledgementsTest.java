@@ -27,6 +27,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -299,6 +300,20 @@ class WindowAcknowledgementsTest {
         windowAcknowledgements.releaseAsFailed(span);
 
         verifyNoInteractions(eventHandle);
+    }
+
+    @Test
+    void releaseEmittedAsFailed_releases_every_emitted_event_negatively_and_skips_events_without_a_handle() {
+        final WindowAcknowledgements windowAcknowledgements = new WindowAcknowledgements(2);
+        final Event emitted = mock(Event.class);
+        final EventHandle eventHandle = mock(EventHandle.class);
+        when(emitted.getEventHandle()).thenReturn(eventHandle);
+        final Event withoutHandle = mock(Event.class);
+
+        windowAcknowledgements.releaseEmittedAsFailed(List.of(new Record<>(emitted), new Record<>(withoutHandle)));
+
+        verify(eventHandle).release(false);
+        verify(withoutHandle).getEventHandle();
     }
 
     @Test

@@ -523,19 +523,12 @@ public class OTelApmServiceMapProcessor extends AbstractProcessor<Record<Event>,
 
             return apmEvents.get();
         } catch (InterruptedException | BrokenBarrierException e) {
-            releaseAsFailed(apmEvents.get());
+            windowAcknowledgements.releaseEmittedAsFailed(apmEvents.get());
             throw new RuntimeException(e);
         } catch (final RuntimeException e) {
-            releaseAsFailed(apmEvents.get());
+            windowAcknowledgements.releaseEmittedAsFailed(apmEvents.get());
             throw e;
         }
-    }
-
-    private static void releaseAsFailed(final Collection<Record<Event>> records) {
-        records.stream()
-                .map(record -> record.getData().getEventHandle())
-                .filter(Objects::nonNull)
-                .forEach(eventHandle -> eventHandle.release(false));
     }
 
     /**

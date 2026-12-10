@@ -72,6 +72,18 @@ public class WindowAcknowledgements {
     }
 
     /**
+     * Releases emitted events as failed, for example when the evaluation that emitted them fails.
+     *
+     * @param records the emitted records
+     */
+    public void releaseEmittedAsFailed(final Collection<Record<Event>> records) {
+        records.stream()
+                .map(record -> record.getData().getEventHandle())
+                .filter(Objects::nonNull)
+                .forEach(eventHandle -> eventHandle.release(false));
+    }
+
+    /**
      * Keeps every window that holds events from releasing until the given emitted records are released.
      *
      * @param records the records emitted from the windows
