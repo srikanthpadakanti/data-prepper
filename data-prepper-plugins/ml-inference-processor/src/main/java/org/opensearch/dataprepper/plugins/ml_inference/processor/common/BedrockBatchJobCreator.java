@@ -282,11 +282,11 @@ public class BedrockBatchJobCreator extends AbstractBatchJobCreator {
             return;
         }
 
-        LOG.warn("Throttled while shutting down. Failing {} records instead of retrying", throttledAtShutdown.size());
+        LOG.warn(THROTTLED_AT_SHUTDOWN_LOG_FORMAT, throttledAtShutdown.size());
 
         final List<Record<Event>> failedRecords = new ArrayList<>();
         final List<DlqObject> dlqObjects = new ArrayList<>();
-        final MLBatchJobException throttledAtShutdownException = new MLBatchJobException(TOO_MANY_REQUESTS, "Throttled while shutting down");
+        final MLBatchJobException throttledAtShutdownException = new MLBatchJobException(TOO_MANY_REQUESTS, THROTTLED_AT_SHUTDOWN_MESSAGE);
         for (final RetryRecord retryRecord : throttledAtShutdown) {
             handleFailure(
                     retryRecord.getRecord(),

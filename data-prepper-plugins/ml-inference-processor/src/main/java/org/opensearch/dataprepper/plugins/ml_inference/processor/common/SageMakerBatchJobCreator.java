@@ -241,9 +241,9 @@ public class SageMakerBatchJobCreator extends AbstractBatchJobCreator {
 
     private void handleThrottling(List<Record<Event>> currentBatch) {
         if (shuttingDown) {
-            LOG.warn("Throttled while shutting down. Failing {} records instead of retrying", currentBatch.size());
+            LOG.warn(THROTTLED_AT_SHUTDOWN_LOG_FORMAT, currentBatch.size());
             handleFailure(currentBatch, processedBatchRecords,
-                    new MLBatchJobException(TOO_MANY_REQUESTS, "Throttled while shutting down"), TOO_MANY_REQUESTS);
+                    new MLBatchJobException(TOO_MANY_REQUESTS, THROTTLED_AT_SHUTDOWN_MESSAGE), TOO_MANY_REQUESTS);
             return;
         }
         LOG.warn("Rate limited (429). Adding {} records to retry queue", currentBatch.size());
