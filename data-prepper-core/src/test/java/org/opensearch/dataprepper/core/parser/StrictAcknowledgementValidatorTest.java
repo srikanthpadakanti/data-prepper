@@ -148,6 +148,27 @@ class StrictAcknowledgementValidatorTest {
     }
 
     @Test
+    void findProblems_includes_processor_problems_of_the_failure_pipeline() {
+        when(processor.holdsEvents()).thenReturn(true);
+        objectUnderTest.recordPipeline(pipelineName, Collections.emptyList());
+        objectUnderTest.recordPipeline(failurePipelineName, Collections.emptyList());
+        objectUnderTest.recordProcessor(failurePipelineName, pluginName, processor);
+
+        assertThat(objectUnderTest.findProblems(pipelineName, failurePipelineName, true),
+                contains(format(PROCESSOR_PROBLEM_FORMAT, pluginName, failurePipelineName)));
+    }
+
+    @Test
+    void findProblems_does_not_include_sink_problems_of_the_failure_pipeline() {
+        when(sink.handlesFailedEvents()).thenReturn(false);
+        objectUnderTest.recordPipeline(pipelineName, Collections.emptyList());
+        objectUnderTest.recordPipeline(failurePipelineName, Collections.emptyList());
+        objectUnderTest.recordSink(failurePipelineName, pluginName, sink);
+
+        assertThat(objectUnderTest.findProblems(pipelineName, failurePipelineName, true), empty());
+    }
+
+    @Test
     void findProblems_includes_problems_of_downstream_pipelines() {
         when(sink.handlesFailedEvents()).thenReturn(false);
         objectUnderTest.recordPipeline(pipelineName, List.of(downstreamPipelineName));

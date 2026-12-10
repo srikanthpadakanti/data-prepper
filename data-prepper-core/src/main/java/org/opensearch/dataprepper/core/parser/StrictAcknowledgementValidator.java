@@ -45,12 +45,14 @@ class StrictAcknowledgementValidator {
             "without a source. Define it or disable acknowledgments.";
 
     private final Map<String, Set<String>> problemsByPipeline = new HashMap<>();
+    private final Map<String, Set<String>> sinkProblemsByPipeline = new HashMap<>();
     private final Map<String, List<String>> downstreamPipelinesByPipeline = new HashMap<>();
 
     void recordPipeline(final String pipelineName, final List<String> downstreamPipelineNames) {
         Objects.requireNonNull(pipelineName);
         Objects.requireNonNull(downstreamPipelineNames);
         problemsByPipeline.put(pipelineName, new LinkedHashSet<>());
+        sinkProblemsByPipeline.put(pipelineName, new LinkedHashSet<>());
         downstreamPipelinesByPipeline.put(pipelineName, new ArrayList<>(downstreamPipelineNames));
     }
 
@@ -73,7 +75,8 @@ class StrictAcknowledgementValidator {
 
     void recordSink(final String pipelineName, final String sinkName, final Sink sink) {
         if (!sink.handlesFailedEvents()) {
-            problemsFor(pipelineName).add(format(SINK_PROBLEM_FORMAT, sinkName, pipelineName));
+            sinkProblemsByPipeline.computeIfAbsent(pipelineName, name -> new LinkedHashSet<>())
+                    .add(format(SINK_PROBLEM_FORMAT, sinkName, pipelineName));
         }
     }
 
@@ -82,13 +85,27 @@ class StrictAcknowledgementValidator {
         if (!failurePipelineExists) {
             problems.add(format(FAILURE_PIPELINE_PROBLEM_FORMAT, pipelineName, failurePipelineName));
         }
+        problems.addAll(collectProblems(pipelineName, true));
+        if (failurePipelineExists) {
+            collectProblems(failurePipelineName, false).stream()
+                    .filter(problem -> !problems.contains(problem))
+                    .forEach(problems::add);
+        }
+        return problems;
+    }
+
+    private List<String> collectProblems(final String rootPipelineName, final boolean includeSinkProblems) {
+        final List<String> problems = new ArrayList<>();
         final Set<String> visited = new HashSet<>();
         final Deque<String> toVisit = new ArrayDeque<>();
-        toVisit.add(pipelineName);
+        toVisit.add(rootPipelineName);
         while (!toVisit.isEmpty()) {
             final String current = toVisit.poll();
             if (visited.add(current)) {
                 problems.addAll(problemsByPipeline.getOrDefault(current, Collections.emptySet()));
+                if (includeSinkProblems) {
+                    problems.addAll(sinkProblemsByPipeline.getOrDefault(current, Collections.emptySet()));
+                }
                 toVisit.addAll(downstreamPipelinesByPipeline.getOrDefault(current, Collections.emptyList()));
             }
         }
