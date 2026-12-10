@@ -133,12 +133,15 @@ class OTelLogsSourceAcknowledgementsTest {
     }
 
     @Test
-    void acknowledgement_flags_follow_the_configuration() {
+    void acknowledgement_flags_with_acknowledgements_enabled_are_strict_with_request_timeout() {
         final OTelLogsSource withAcknowledgements = createObjectUnderTest(REQUEST_TIMEOUT_MILLIS);
         assertThat(withAcknowledgements.areAcknowledgementsEnabled(), equalTo(true));
         assertThat(withAcknowledgements.requiresStrictAcknowledgementValidation(), equalTo(true));
         assertThat(withAcknowledgements.getAcknowledgementTimeout(), equalTo(Optional.of(Duration.ofMillis(REQUEST_TIMEOUT_MILLIS))));
+    }
 
+    @Test
+    void acknowledgement_flags_with_acknowledgements_disabled_are_off() {
         final OTelLogsSource withoutAcknowledgements = new OTelLogsSource(createDefaultConfigBuilder().build(),
                 PluginMetrics.fromNames("otel_logs", "pipeline"), pluginFactory, pipelineDescription);
         assertThat(withoutAcknowledgements.areAcknowledgementsEnabled(), equalTo(false));
