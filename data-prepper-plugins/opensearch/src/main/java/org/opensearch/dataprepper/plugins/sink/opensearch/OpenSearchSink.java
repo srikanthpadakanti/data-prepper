@@ -219,7 +219,7 @@ public class OpenSearchSink extends AbstractSink<Record<Event>> {
 
   @Override
   public boolean handlesFailedEvents() {
-    return openSearchSinkConfiguration.getPullIndexing() == null;
+    return openSearchSinkConfiguration.getPullIndexing() == null && indexType != IndexType.TSDB;
   }
 
   @Override

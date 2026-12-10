@@ -225,6 +225,14 @@ public class OpenSearchSinkTest {
     }
 
     @Test
+    void handlesFailedEvents_with_tsdb_index_type_returns_false() throws IOException {
+        when(indexConfiguration.getIndexType()).thenReturn(IndexType.TSDB);
+        final OpenSearchSink objectUnderTest = createObjectUnderTest();
+
+        assertThat(objectUnderTest.handlesFailedEvents(), equalTo(false));
+    }
+
+    @Test
     void doOutput_delegates_to_ingester() throws Exception {
         final OpenSearchSink objectUnderTest = createObjectUnderTest();
 
