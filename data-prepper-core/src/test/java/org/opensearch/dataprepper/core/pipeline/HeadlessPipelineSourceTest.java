@@ -18,6 +18,7 @@ import org.opensearch.dataprepper.model.record.Record;
 import org.opensearch.dataprepper.model.event.Event;
 import org.opensearch.dataprepper.model.event.EventHandle;
 import org.opensearch.dataprepper.model.buffer.Buffer;
+import org.opensearch.dataprepper.model.buffer.SizeOverflowException;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -122,6 +123,23 @@ class HeadlessPipelineSourceTest {
 
     }
 
+    @Test
+    void sendEvents_with_acknowledgements_and_size_overflow_releases_the_events_as_failed() throws Exception {
+        doThrow(SizeOverflowException.class).when(buffer).writeAll(any(Collection.class), any(Integer.class));
+        headlessPipelineSource = createObjectUnderTest();
+        headlessPipelineSource.setAcknowledgementsEnabled(true);
+        headlessPipelineSource.start(buffer);
+        final Record<Event> record = mock(Record.class);
+        final Event event = mock(Event.class);
+        final EventHandle eventHandle = mock(EventHandle.class);
+        when(record.getData()).thenReturn(event);
+        when(event.getEventHandle()).thenReturn(eventHandle);
+        final Collection<Record<Event>> records = Collections.singletonList(record);
+
+        headlessPipelineSource.sendEvents(records);
+
+        verify(buffer).writeAll(eq(records), eq(HeadlessPipelineSource.DEFAULT_WRITE_TIMEOUT));
+        verify(eventHandle).release(eq(false));
+    }
+
 }
-
-
