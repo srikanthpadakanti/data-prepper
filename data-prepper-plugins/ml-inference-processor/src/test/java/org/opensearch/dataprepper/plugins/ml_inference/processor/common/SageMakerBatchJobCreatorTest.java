@@ -56,6 +56,7 @@ import java.util.stream.Collectors;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.lessThanOrEqualTo;
 import static org.hamcrest.Matchers.matchesPattern;
@@ -1022,6 +1023,84 @@ public class SageMakerBatchJobCreatorTest {
 
         assertThat(resultRecords, contains(record));
         assertThat(sageMakerBatchJobCreator.isReadyForShutdown(), equalTo(true));
+    }
+
+    @Test
+    void checkAndProcessBatch_after_prepareForShutdown_keeps_record_added_while_draining() throws Exception {
+        final SageMakerBatchJobCreator creator = createCreatorWithMaxBatchSize(100);
+        final Record<Event> record = new Record<>(createMockEvent("test-bucket", "input.jsonl"));
+        final Record<Event> lateRecord = new Record<>(createMockEvent("test-bucket", "late.jsonl"));
+        replaceBatchRecords(creator, new RecordArrivingDuringDrainQueue(lateRecord));
+        creator.createMLBatchJob(Collections.singletonList(record), new ArrayList<>());
+
+        try (MockedStatic<RetryUtil> mockedRetryUtil = mockStatic(RetryUtil.class)) {
+            mockedRetryUtil.when(() -> RetryUtil.retryWithBackoffWithResult(any(), any()))
+                    .thenReturn(new RetryUtil.RetryResult(true, null, 1));
+
+            creator.prepareForShutdown();
+            creator.checkAndProcessBatch();
+        }
+
+        final List<Record<Event>> keptRecords = new ArrayList<>(creator.getProcessedBatchRecords());
+        keptRecords.addAll(creator.getBatch_records());
+        assertThat(keptRecords, containsInAnyOrder(record, lateRecord));
+    }
+
+    @Test
+    void shutdown_keeps_record_added_while_draining() throws Exception {
+        final SageMakerBatchJobCreator creator = createCreatorWithMaxBatchSize(100);
+        final Record<Event> record = new Record<>(createMockEvent("test-bucket", "input.jsonl"));
+        final Record<Event> lateRecord = new Record<>(createMockEvent("test-bucket", "late.jsonl"));
+        replaceBatchRecords(creator, new RecordArrivingDuringDrainQueue(lateRecord));
+        creator.createMLBatchJob(Collections.singletonList(record), new ArrayList<>());
+
+        try (MockedStatic<RetryUtil> mockedRetryUtil = mockStatic(RetryUtil.class)) {
+            mockedRetryUtil.when(() -> RetryUtil.retryWithBackoffWithResult(any(), any()))
+                    .thenReturn(new RetryUtil.RetryResult(true, null, 1));
+
+            creator.shutdown();
+        }
+
+        final List<Record<Event>> keptRecords = new ArrayList<>(creator.getProcessedBatchRecords());
+        keptRecords.addAll(creator.getBatch_records());
+        assertThat(keptRecords, containsInAnyOrder(record, lateRecord));
+    }
+
+    private void replaceBatchRecords(final SageMakerBatchJobCreator creator,
+                                     final ConcurrentLinkedQueue<Record<Event>> replacement) throws Exception {
+        final Field field = SageMakerBatchJobCreator.class.getDeclaredField("batch_records");
+        field.setAccessible(true);
+        field.set(creator, replacement);
+    }
+
+    private static class RecordArrivingDuringDrainQueue extends ConcurrentLinkedQueue<Record<Event>> {
+        private final Record<Event> lateRecord;
+        private boolean lateRecordAdded = false;
+
+        RecordArrivingDuringDrainQueue(final Record<Event> lateRecord) {
+            this.lateRecord = lateRecord;
+        }
+
+        @Override
+        public Object[] toArray() {
+            final Object[] snapshot = super.toArray();
+            addLateRecordOnce();
+            return snapshot;
+        }
+
+        @Override
+        public Record<Event> poll() {
+            final Record<Event> polled = super.poll();
+            addLateRecordOnce();
+            return polled;
+        }
+
+        private void addLateRecordOnce() {
+            if (!lateRecordAdded) {
+                lateRecordAdded = true;
+                add(lateRecord);
+            }
+        }
     }
 
     private SageMakerBatchJobCreator createCreatorWithMaxBatchSize(final int maxBatchSize) {

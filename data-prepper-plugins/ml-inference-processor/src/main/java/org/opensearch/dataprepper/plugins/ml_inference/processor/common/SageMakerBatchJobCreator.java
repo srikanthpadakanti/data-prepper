@@ -146,11 +146,7 @@ public class SageMakerBatchJobCreator extends AbstractBatchJobCreator {
             }
 
             if (shouldProcess) {
-                final List<Record<Event>> currentBatch = new ArrayList<>();
-                Record<Event> batchRecord;
-                while ((batchRecord = batch_records.poll()) != null) {
-                    currentBatch.add(batchRecord);
-                }
+                final List<Record<Event>> currentBatch = drainBatchRecords();
                 lastUpdateTimestamp.set(-1);
                 // Reset the flag when we process the batch
                 retryRecordsAddedToBatch = false;
@@ -362,10 +358,17 @@ public class SageMakerBatchJobCreator extends AbstractBatchJobCreator {
 
     private void processRemainingBatch() {
         if (!batch_records.isEmpty()) {
-            List<Record<Event>> currentBatch = new ArrayList<>(batch_records);
-            batch_records.clear();
-            processCurrentBatch(currentBatch);
+            processCurrentBatch(drainBatchRecords());
         }
+    }
+
+    private List<Record<Event>> drainBatchRecords() {
+        final List<Record<Event>> drainedRecords = new ArrayList<>();
+        Record<Event> batchRecord;
+        while ((batchRecord = batch_records.poll()) != null) {
+            drainedRecords.add(batchRecord);
+        }
+        return drainedRecords;
     }
 
     private String findCommonPrefix(Collection<Record<Event>> records) {
