@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 public class RetryInfoCalculator {
 
-    static final long MINIMUM_RETRY_AFTER_SECONDS = 1;
+    private static final long MINIMUM_RETRY_AFTER_SECONDS = 1;
 
     private final Duration minimumDelay;
     private final Duration maximumDelay;
