@@ -2553,6 +2553,35 @@ class OTelApmServiceMapProcessorTest extends BaseDataPrepperPluginStandardTestSu
     }
 
     @Test
+    void prepareForShutdown_with_spans_in_the_first_window_evaluates_them_before_ready_and_releases_positively() {
+        final OTelApmServiceMapProcessor proc = newFlushingProcessor("acks-shutdown-drain-");
+        final CountingAcknowledgementSet acknowledgementSet = new CountingAcknowledgementSet();
+        final List<Record<Event>> emitted = new ArrayList<>();
+        try {
+            final List<Record<Event>> spans = clientAndServerSpansIn(acknowledgementSet);
+            proc.doExecute(spans);
+            spans.forEach(span -> span.getData().getEventHandle().release(true));
+
+            proc.prepareForShutdown();
+
+            assertThat(proc.isReadyForShutdown(), equalTo(false));
+
+            for (int iteration = 0; iteration < 5 && !proc.isReadyForShutdown(); iteration++) {
+                emitted.addAll(proc.doExecute(Collections.emptyList()));
+            }
+
+            assertThat(proc.isReadyForShutdown(), equalTo(true));
+            assertThat(emitted, not(empty()));
+            emitted.forEach(record -> record.getData().getEventHandle().release(true));
+        } finally {
+            proc.shutdown();
+        }
+
+        assertThat(acknowledgementSet.isDone(), equalTo(true));
+        assertThat(acknowledgementSet.getResult(), equalTo(true));
+    }
+
+    @Test
     void doExecute_store_failure_releases_the_spans_negatively() throws ReflectiveOperationException {
         final OTelApmServiceMapProcessor proc = newFlushingProcessor("acks-store-failure-");
         final Field nextWindowField = OTelApmServiceMapProcessor.class.getDeclaredField("nextWindow");

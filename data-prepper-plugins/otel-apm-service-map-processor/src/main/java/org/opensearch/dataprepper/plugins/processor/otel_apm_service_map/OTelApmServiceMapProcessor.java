@@ -115,6 +115,7 @@ public class OTelApmServiceMapProcessor extends AbstractProcessor<Record<Event>,
     // TODO: This should not be tracked in this class, move it up to the creator
     private static final AtomicInteger processorsCreated = new AtomicInteger(0);
     private static Instant previousTimestamp;
+    private static volatile boolean shutdownRequested;
     private static Duration windowDuration;
     private static CyclicBarrier allThreadsCyclicBarrier;
 
@@ -272,6 +273,7 @@ public class OTelApmServiceMapProcessor extends AbstractProcessor<Record<Event>,
 
         if (isMasterInstance()) {
             previousTimestamp = OTelApmServiceMapProcessor.clock.instant();
+            shutdownRequested = false;
             OTelApmServiceMapProcessor.windowDuration = windowDuration;
             OTelApmServiceMapProcessor.dbPath = createPath(databasePath);
 
@@ -340,18 +342,17 @@ public class OTelApmServiceMapProcessor extends AbstractProcessor<Record<Event>,
     }
 
     public void prepareForShutdown() {
-        previousTimestamp = Instant.EPOCH;
+        shutdownRequested = true;
     }
 
     @Override
     public boolean isReadyForShutdown() {
-        return currentWindow.size() == 0;
+        return everySpanEvaluated();
     }
 
     @Override
     public void shutdown() {
-        final boolean everySpanEvaluated = currentWindow.size() == 0 && (nextWindow == null || nextWindow.size() == 0);
-        windowAcknowledgements.releaseAll(everySpanEvaluated);
+        windowAcknowledgements.releaseAll(everySpanEvaluated());
         previousWindow.delete();
         currentWindow.delete();
         if (nextWindow != null) {
@@ -362,6 +363,10 @@ public class OTelApmServiceMapProcessor extends AbstractProcessor<Record<Event>,
         }
         processorsCreated.set(0);
         allThreadsCyclicBarrier.reset();
+    }
+
+    private static boolean everySpanEvaluated() {
+        return currentWindow.size() == 0 && (nextWindow == null || nextWindow.size() == 0);
     }
 
     /**
@@ -721,6 +726,9 @@ public class OTelApmServiceMapProcessor extends AbstractProcessor<Record<Event>,
      * @return Boolean indicating whether the window duration has lapsed
      */
     private boolean windowDurationHasPassed() {
+        if (shutdownRequested && !everySpanEvaluated()) {
+            return true;
+        }
         final Duration elapsed = Duration.between(previousTimestamp, clock.instant());
         return elapsed.compareTo(windowDuration) >= 0;
     }
