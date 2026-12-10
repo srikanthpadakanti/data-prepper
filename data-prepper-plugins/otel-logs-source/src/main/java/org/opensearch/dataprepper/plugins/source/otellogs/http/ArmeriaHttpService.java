@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 import org.opensearch.dataprepper.armeria.acknowledgements.PendingRequestAcknowledgement;
@@ -100,10 +99,9 @@ public class ArmeriaHttpService {
         requestsReceivedCounter.increment();
         payloadSizeSummary.record(request.getSerializedSize());
 
-        final AtomicReference<CompletableFuture<Void>> acknowledged = new AtomicReference<>(COMPLETED);
-        requestProcessDuration.record(() -> acknowledged.set(processRequest(request)));
+        final CompletableFuture<Void> acknowledged = requestProcessDuration.record(() -> processRequest(request));
 
-        return acknowledged.get().thenApply(ignored -> ExportLogsServiceResponse.newBuilder().build());
+        return acknowledged.thenApply(ignored -> ExportLogsServiceResponse.newBuilder().build());
     }
 
     private CompletableFuture<Void> processRequest(final ExportLogsServiceRequest request) {

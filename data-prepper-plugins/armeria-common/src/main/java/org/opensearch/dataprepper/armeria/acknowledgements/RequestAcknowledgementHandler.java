@@ -101,7 +101,7 @@ public class RequestAcknowledgementHandler {
         final AtomicBoolean abandoned = new AtomicBoolean(false);
         final AcknowledgementSet acknowledgementSet = acknowledgementSetManager.create(
                 success -> onAcknowledgement(result, success, abandoned.get()), requestTimeout, false);
-        final List<Event> events = new ArrayList<>();
+        final List<Event> events = new ArrayList<>(records.size());
         for (final Record<?> record : records) {
             if (record.getData() instanceof Event) {
                 final Event event = (Event) record.getData();
