@@ -29,6 +29,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
+import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.contains;
@@ -442,6 +443,26 @@ public class BedrockBatchJobCreatorTest {
         assertThrows(MLBatchJobException.class,
                 () -> creator.createMLBatchJob(Collections.singletonList(new Record<>(event)), resultRecords));
 
+        verify(failedRecordsCounter).increment(1);
+    }
+
+    @Test
+    void addProcessedBatchRecordsToResults_with_expired_record_and_no_dlq_counts_the_failed_record() {
+        final Counter failedRecordsCounter = mock(Counter.class);
+        when(pluginMetrics.counter(NUMBER_OF_RECORDS_FAILED_IN_BATCH_JOB)).thenReturn(failedRecordsCounter);
+        when(mlProcessorConfig.getRetryTimeWindow()).thenReturn(Duration.ZERO);
+        when(mlProcessorConfig.getRetryInterval()).thenReturn(Duration.ZERO);
+        final BedrockBatchJobCreator creator = new BedrockBatchJobCreator(mlProcessorConfig, awsCredentialsSupplier, pluginMetrics, null);
+        final Record<Event> record = new Record<>(mock(Event.class));
+        final AbstractBatchJobCreator.RetryRecord retryRecord = creator.new RetryRecord(record);
+        creator.getThrottledRecords().add(retryRecord);
+        await().atMost(Duration.ofSeconds(1)).until(retryRecord::isExpired);
+        final List<Record<Event>> resultRecords = new ArrayList<>();
+
+        creator.addProcessedBatchRecordsToResults(resultRecords);
+
+        assertThat(resultRecords, contains(record));
+        assertThat(creator.getThrottledRecords(), empty());
         verify(failedRecordsCounter).increment(1);
     }
 
