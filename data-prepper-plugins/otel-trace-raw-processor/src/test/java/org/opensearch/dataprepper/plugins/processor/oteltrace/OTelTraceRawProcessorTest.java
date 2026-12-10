@@ -45,6 +45,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.ToDoubleFunction;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -56,8 +57,10 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -150,6 +153,29 @@ class OTelTraceRawProcessorTest {
     @Test
     void holdsEvents_returns_true() {
         assertThat(oTelTraceRawProcessor.holdsEvents(), equalTo(true));
+    }
+
+    @Test
+    void doExecute_with_root_span_arriving_during_flush_emits_waiting_child_once() {
+        final Span childSpan = spy(TEST_TRACE_GROUP_1_CHILD_SPAN_1);
+        assertThat(oTelTraceRawProcessor.doExecute(Collections.singletonList(new Record<>(childSpan)))).isEmpty();
+        oTelTraceRawProcessor.prepareForShutdown();
+        final AtomicBoolean rootArrivesOnNextSpanIdRead = new AtomicBoolean(true);
+        final List<Record<Span>> rootOutput = new ArrayList<>();
+        doAnswer(invocation -> {
+            if (rootArrivesOnNextSpanIdRead.getAndSet(false)) {
+                rootOutput.addAll(executorService.submit(() -> oTelTraceRawProcessor.doExecute(
+                        Collections.singletonList(new Record<>(TEST_TRACE_GROUP_1_ROOT_SPAN)))).get());
+            }
+            return invocation.callRealMethod();
+        }).when(childSpan).getSpanId();
+
+        final List<Record<Span>> allOutput = new ArrayList<>(oTelTraceRawProcessor.doExecute(Collections.emptyList()));
+        allOutput.addAll(rootOutput);
+
+        final long childEmissions = allOutput.stream().filter(record -> record.getData() == childSpan).count();
+        MatcherAssert.assertThat(rootArrivesOnNextSpanIdRead.get(), equalTo(false));
+        MatcherAssert.assertThat(childEmissions, equalTo(1L));
     }
 
     @Test
