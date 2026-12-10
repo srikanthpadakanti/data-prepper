@@ -179,6 +179,17 @@ public class GrpcRequestExceptionHandlerTest {
     }
 
     @Test
+    public void apply_with_size_overflow_exception_returns_status_without_retry_info() {
+        final BufferWriteException sizeOverflowException = new BufferWriteException(null, new SizeOverflowException(null));
+
+        final Status status = grpcRequestExceptionHandler.apply(requestContext, Status.INVALID_ARGUMENT, sizeOverflowException, metadata);
+
+        assertThat(status.getCode(), equalTo(Status.Code.RESOURCE_EXHAUSTED));
+        verify(metadata).put(ArgumentMatchers.eq(GRPC_STATUS_DETAILS_BIN_KEY), this.status.capture());
+        assertThat(this.status.getValue().getDetailsList().stream().noneMatch(detail -> detail.is(RetryInfo.class)), equalTo(true));
+    }
+
+    @Test
     public void testHandleRequestCancelledException() {
         final RequestCancelledException requestCancelledExceptionNoMessage = new RequestCancelledException(null);
         final String exceptionMessage = UUID.randomUUID().toString();

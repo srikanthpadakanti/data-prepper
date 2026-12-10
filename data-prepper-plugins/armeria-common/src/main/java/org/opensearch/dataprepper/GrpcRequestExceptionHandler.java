@@ -87,7 +87,7 @@ public class GrpcRequestExceptionHandler implements GoogleGrpcExceptionHandlerFu
             return createStatus(e, Status.Code.RESOURCE_EXHAUSTED);
         } else if (e instanceof SizeOverflowException) {
             requestsTooLargeCounter.increment();
-            return createStatus(e, Status.Code.RESOURCE_EXHAUSTED);
+            return createStatus(e, Status.Code.RESOURCE_EXHAUSTED, false);
         } else if (e instanceof BadRequestException) {
             badRequestsCounter.increment();
             return createStatus(e, Status.Code.INVALID_ARGUMENT);
@@ -104,20 +104,24 @@ public class GrpcRequestExceptionHandler implements GoogleGrpcExceptionHandlerFu
     }
 
     private com.google.rpc.Status createStatus(final Throwable e, final Status.Code code) {
+        return createStatus(e, code, code == Status.Code.RESOURCE_EXHAUSTED || code == Status.Code.UNAVAILABLE);
+    }
+
+    private com.google.rpc.Status createStatus(final Throwable e, final Status.Code code, final boolean retryable) {
         final String message;
         if (e instanceof RequestTimeoutException) {
             message = ARMERIA_REQUEST_TIMEOUT_MESSAGE;
         } else {
             message = e.getMessage() == null ? code.name() : e.getMessage();
         }
-        return createStatus(code, message);
+        return createStatus(code, message, retryable);
     }
 
-    private com.google.rpc.Status createStatus(final Status.Code code, final String message) {
+    private com.google.rpc.Status createStatus(final Status.Code code, final String message, final boolean retryable) {
         com.google.rpc.Status.Builder builder = com.google.rpc.Status.newBuilder()
                 .setCode(code.value())
                 .setMessage(message);
-        if (code == Status.Code.RESOURCE_EXHAUSTED || code == Status.Code.UNAVAILABLE) {
+        if (retryable) {
             builder.addDetails(Any.pack(retryInfoCalculator.createRetryInfo()));
         }
         return builder.build();
