@@ -140,7 +140,12 @@ public class OTelMetricsGrpcService extends MetricsServiceGrpc.MetricsServiceImp
                         requestAcknowledgementHandler.map(handler -> handler.create(requestContext, metrics));
                 recordsDroppedCounter.increment(droppedCounter.get());
                 recordsCreatedCounter.increment(metrics.size());
-                buffer.writeAll(metrics, bufferWriteTimeoutInMillis);
+                try {
+                    buffer.writeAll(metrics, bufferWriteTimeoutInMillis);
+                } catch (final Exception e) {
+                    pendingAcknowledgement.ifPresent(PendingRequestAcknowledgement::abandon);
+                    throw e;
+                }
                 acknowledged = pendingAcknowledgement.map(PendingRequestAcknowledgement::complete).orElse(null);
             }
         } catch (final SourceShuttingDownException e) {

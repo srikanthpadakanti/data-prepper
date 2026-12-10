@@ -54,6 +54,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 
 import static org.awaitility.Awaitility.await;
@@ -67,6 +68,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -91,6 +94,7 @@ class OTelLogsSourceAcknowledgementsTest {
     private PipelineDescription pipelineDescription;
 
     private final CopyOnWriteArrayList<Consumer<Boolean>> callbacks = new CopyOnWriteArrayList<>();
+    private final CopyOnWriteArrayList<AcknowledgementSet> acknowledgementSets = new CopyOnWriteArrayList<>();
     private OTelLogsSource objectUnderTest;
 
     @BeforeEach
@@ -120,7 +124,9 @@ class OTelLogsSourceAcknowledgementsTest {
         when(pluginFactory.loadPlugin(eq(GrpcAuthenticationProvider.class), any(PluginSetting.class))).thenReturn(authenticationProvider);
         when(acknowledgementSetManager.create(any(), any(Duration.class), anyBoolean())).thenAnswer(invocation -> {
             callbacks.add(invocation.getArgument(0));
-            return mock(AcknowledgementSet.class);
+            final AcknowledgementSet acknowledgementSet = mock(AcknowledgementSet.class);
+            acknowledgementSets.add(acknowledgementSet);
+            return acknowledgementSet;
         });
         objectUnderTest = createObjectUnderTest(requestTimeoutMillis);
         objectUnderTest.start(buffer);
@@ -202,6 +208,18 @@ class OTelLogsSourceAcknowledgementsTest {
         final AggregatedHttpResponse aggregatedResponse = response.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
         assertThat(aggregatedResponse.status(), equalTo(HttpStatus.TOO_MANY_REQUESTS));
         assertThat(aggregatedResponse.headers().get(HttpHeaderNames.RETRY_AFTER), notNullValue());
+    }
+
+    @Test
+    void http_request_with_buffer_failure_releases_events_as_failed_and_completes_the_set() throws Exception {
+        doThrow(new TimeoutException()).when(buffer).writeAll(any(), anyInt());
+        startObjectUnderTest(REQUEST_TIMEOUT_MILLIS);
+
+        sendHttpRequest().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+        assertThat(acknowledgementSets, hasSize(1));
+        verify(acknowledgementSets.get(0), atLeastOnce()).release(any(), eq(false));
+        verify(acknowledgementSets.get(0)).complete();
     }
 
     @Test
