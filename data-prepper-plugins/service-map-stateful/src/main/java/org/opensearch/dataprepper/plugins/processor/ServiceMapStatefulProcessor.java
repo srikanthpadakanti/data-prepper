@@ -438,7 +438,7 @@ public class ServiceMapStatefulProcessor extends AbstractProcessor<Record<Event>
      * @return Boolean indicating whether the window duration has lapsed
      */
     private boolean windowDurationHasPassed() {
-        if (shutdownRequested || (clock.millis() - previousTimestamp) >= windowDurationMillis) {
+        if ((shutdownRequested && !everySpanEvaluated()) || (clock.millis() - previousTimestamp) >= windowDurationMillis) {
             return true;
         }
         return false;

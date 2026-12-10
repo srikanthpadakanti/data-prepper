@@ -331,6 +331,24 @@ class ServiceMapStatefulProcessorAcknowledgementsTest {
     }
 
     @Test
+    void doExecute_after_every_span_is_evaluated_at_shutdown_does_not_wait_for_a_worker_that_already_exited() throws Exception {
+        final List<ServiceMapStatefulProcessor> workers = createProcessors(2);
+        executorService = Executors.newFixedThreadPool(2);
+        final CountingAcknowledgementSet acknowledgementSet = new CountingAcknowledgementSet();
+        executeTogether(workers, spansIn(acknowledgementSet, 1));
+
+        workers.get(0).prepareForShutdown();
+        for (int round = 0; round < 5 && !workers.get(0).isReadyForShutdown(); round++) {
+            executeTogether(workers, Collections.emptyList());
+        }
+        final Future<Collection<Record<Event>>> lateExecution =
+                executorService.submit(() -> workers.get(1).doExecute(Collections.emptyList()));
+
+        assertThat(workers.get(0).isReadyForShutdown(), equalTo(true));
+        assertThat(lateExecution.get(5, TimeUnit.SECONDS), empty());
+    }
+
+    @Test
     void shutdown_with_unevaluated_spans_releases_the_windows_negatively() {
         final ServiceMapStatefulProcessor processor = createProcessors(1).get(0);
         final CountingAcknowledgementSet acknowledgementSet = new CountingAcknowledgementSet();
