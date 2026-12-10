@@ -44,6 +44,7 @@ import org.opensearch.dataprepper.plugins.GrpcBasicAuthenticationProvider;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -129,6 +130,8 @@ class OTelMetricsSourceAcknowledgementsTest {
 
         assertThat(source.areAcknowledgementsEnabled(), equalTo(acknowledgments));
         assertThat(source.requiresStrictAcknowledgementValidation(), equalTo(acknowledgments));
+        assertThat(source.getAcknowledgementTimeout(), equalTo(acknowledgments
+                ? Optional.of(Duration.ofMillis(REQUEST_TIMEOUT_MILLIS)) : Optional.empty()));
     }
 
     @Test

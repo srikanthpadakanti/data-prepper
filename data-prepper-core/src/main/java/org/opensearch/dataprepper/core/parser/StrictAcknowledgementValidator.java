@@ -15,12 +15,12 @@ import org.opensearch.dataprepper.model.peerforwarder.RequiresPeerForwarding;
 import org.opensearch.dataprepper.model.processor.Processor;
 import org.opensearch.dataprepper.model.sink.Sink;
 
+import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -44,7 +44,12 @@ class StrictAcknowledgementValidator {
     private static final String FAILURE_PIPELINE_PROBLEM_FORMAT = "Acknowledgments in pipeline [%s] require the failure pipeline [%s] " +
             "without a source. Define it or disable acknowledgments.";
 
+    private static final String FLUSH_DELAY_WARNING_FORMAT = "The acknowledgment timeout of %s for pipeline [%s] is not longer " +
+            "than the flush delay of %s of a sink that receives its events, so requests can time out while the sink holds " +
+            "their events and the clients send them again. Set the source request_timeout above the sink flush time.";
+
     private final Map<String, Set<String>> problemsByPipeline = new HashMap<>();
+    private final Map<String, Duration> maximumFlushDelayByPipeline = new HashMap<>();
     private final Map<String, Set<String>> sinkProblemsByPipeline = new HashMap<>();
     private final Map<String, List<String>> downstreamPipelinesByPipeline = new HashMap<>();
 
@@ -53,6 +58,7 @@ class StrictAcknowledgementValidator {
         Objects.requireNonNull(downstreamPipelineNames);
         problemsByPipeline.put(pipelineName, new LinkedHashSet<>());
         sinkProblemsByPipeline.put(pipelineName, new LinkedHashSet<>());
+        maximumFlushDelayByPipeline.remove(pipelineName);
         downstreamPipelinesByPipeline.put(pipelineName, new ArrayList<>(downstreamPipelineNames));
     }
 
@@ -78,6 +84,23 @@ class StrictAcknowledgementValidator {
             sinkProblemsByPipeline.computeIfAbsent(pipelineName, name -> new LinkedHashSet<>())
                     .add(format(SINK_PROBLEM_FORMAT, sinkName, pipelineName));
         }
+        final Optional<Duration> maximumFlushDelay = sink.getMaximumFlushDelay();
+        maximumFlushDelay.ifPresent(flushDelay ->
+                maximumFlushDelayByPipeline.merge(pipelineName, flushDelay, (first, second) -> first.compareTo(second) >= 0 ? first : second));
+    }
+
+    Optional<String> findFlushDelayWarning(final String pipelineName, final String failurePipelineName,
+                                           final Duration acknowledgementTimeout) {
+        final Set<String> pipelineNames = new LinkedHashSet<>(collectPipelineNames(pipelineName));
+        if (failurePipelineName != null) {
+            pipelineNames.addAll(collectPipelineNames(failurePipelineName));
+        }
+        return pipelineNames.stream()
+                .map(maximumFlushDelayByPipeline::get)
+                .filter(Objects::nonNull)
+                .max(Duration::compareTo)
+                .filter(flushDelay -> acknowledgementTimeout.compareTo(flushDelay) <= 0)
+                .map(flushDelay -> format(FLUSH_DELAY_WARNING_FORMAT, acknowledgementTimeout, pipelineName, flushDelay));
     }
 
     List<String> findProblems(final String pipelineName, final String failurePipelineName, final boolean failurePipelineExists) {
@@ -96,20 +119,26 @@ class StrictAcknowledgementValidator {
 
     private List<String> collectProblems(final String rootPipelineName, final boolean includeSinkProblems) {
         final List<String> problems = new ArrayList<>();
-        final Set<String> visited = new HashSet<>();
+        for (final String current : collectPipelineNames(rootPipelineName)) {
+            problems.addAll(problemsByPipeline.getOrDefault(current, Collections.emptySet()));
+            if (includeSinkProblems) {
+                problems.addAll(sinkProblemsByPipeline.getOrDefault(current, Collections.emptySet()));
+            }
+        }
+        return problems;
+    }
+
+    private Set<String> collectPipelineNames(final String rootPipelineName) {
+        final Set<String> visited = new LinkedHashSet<>();
         final Deque<String> toVisit = new ArrayDeque<>();
         toVisit.add(rootPipelineName);
         while (!toVisit.isEmpty()) {
             final String current = toVisit.poll();
             if (visited.add(current)) {
-                problems.addAll(problemsByPipeline.getOrDefault(current, Collections.emptySet()));
-                if (includeSinkProblems) {
-                    problems.addAll(sinkProblemsByPipeline.getOrDefault(current, Collections.emptySet()));
-                }
                 toVisit.addAll(downstreamPipelinesByPipeline.getOrDefault(current, Collections.emptyList()));
             }
         }
-        return problems;
+        return visited;
     }
 
     private Set<String> problemsFor(final String pipelineName) {

@@ -137,6 +137,11 @@ class RequestAcknowledgementHandlerTest {
     }
 
     @Test
+    void getRequestTimeout_returns_the_configured_request_timeout() {
+        assertThat(createObjectUnderTest().getRequestTimeout(), equalTo(REQUEST_TIMEOUT));
+    }
+
+    @Test
     void create_adds_every_event_and_uses_request_timeout_without_expiry_callback() {
         stubAcknowledgementSet();
         final Event event = mock(Event.class);

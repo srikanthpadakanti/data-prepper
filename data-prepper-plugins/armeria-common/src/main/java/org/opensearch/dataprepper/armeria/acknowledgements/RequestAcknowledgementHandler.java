@@ -137,6 +137,15 @@ public class RequestAcknowledgementHandler {
     }
 
     /**
+     * Returns how long a request waits for its events to be acknowledged.
+     *
+     * @return the request timeout used as the acknowledgement set expiry
+     */
+    public Duration getRequestTimeout() {
+        return requestTimeout;
+    }
+
+    /**
      * Rejects new requests from now on.
      */
     public void prepareForShutdown() {

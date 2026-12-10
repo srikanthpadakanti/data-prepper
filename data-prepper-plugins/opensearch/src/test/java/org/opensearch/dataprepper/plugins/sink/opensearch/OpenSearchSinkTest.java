@@ -41,6 +41,7 @@ import org.opensearch.dataprepper.plugins.sink.opensearch.index.TemplateStrategy
 import org.opensearch.dataprepper.plugins.sink.opensearch.index.TemplateType;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -230,6 +231,23 @@ public class OpenSearchSinkTest {
         final OpenSearchSink objectUnderTest = createObjectUnderTest();
 
         assertThat(objectUnderTest.handlesFailedEvents(), equalTo(false));
+    }
+
+    @Test
+    void getMaximumFlushDelay_returns_flush_timeout() throws IOException {
+        final long flushTimeout = 30_000L;
+        when(indexConfiguration.getFlushTimeout()).thenReturn(flushTimeout);
+        final OpenSearchSink objectUnderTest = createObjectUnderTest();
+
+        assertThat(objectUnderTest.getMaximumFlushDelay(), equalTo(Optional.of(Duration.ofMillis(flushTimeout))));
+    }
+
+    @Test
+    void getMaximumFlushDelay_with_disabled_flush_timeout_returns_empty() throws IOException {
+        when(indexConfiguration.getFlushTimeout()).thenReturn(-1L);
+        final OpenSearchSink objectUnderTest = createObjectUnderTest();
+
+        assertThat(objectUnderTest.getMaximumFlushDelay(), equalTo(Optional.empty()));
     }
 
     @Test

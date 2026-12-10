@@ -48,6 +48,7 @@ import org.opensearch.dataprepper.model.record.Record;
 import org.opensearch.dataprepper.plugins.GrpcBasicAuthenticationProvider;
 
 import java.time.Duration;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -130,11 +131,13 @@ class OTelLogsSourceAcknowledgementsTest {
         final OTelLogsSource withAcknowledgements = createObjectUnderTest(REQUEST_TIMEOUT_MILLIS);
         assertThat(withAcknowledgements.areAcknowledgementsEnabled(), equalTo(true));
         assertThat(withAcknowledgements.requiresStrictAcknowledgementValidation(), equalTo(true));
+        assertThat(withAcknowledgements.getAcknowledgementTimeout(), equalTo(Optional.of(Duration.ofMillis(REQUEST_TIMEOUT_MILLIS))));
 
         final OTelLogsSource withoutAcknowledgements = new OTelLogsSource(createDefaultConfigBuilder().build(),
                 PluginMetrics.fromNames("otel_logs", "pipeline"), pluginFactory, pipelineDescription);
         assertThat(withoutAcknowledgements.areAcknowledgementsEnabled(), equalTo(false));
         assertThat(withoutAcknowledgements.requiresStrictAcknowledgementValidation(), equalTo(false));
+        assertThat(withoutAcknowledgements.getAcknowledgementTimeout(), equalTo(Optional.empty()));
     }
 
     @Test

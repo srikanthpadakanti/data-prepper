@@ -134,6 +134,11 @@ public class OTelLogsSource implements Source<Record<Object>> {
     }
 
     @Override
+    public Optional<Duration> getAcknowledgementTimeout() {
+        return requestAcknowledgementHandler.map(RequestAcknowledgementHandler::getRequestTimeout);
+    }
+
+    @Override
     public ByteDecoder getDecoder() {
         return byteDecoder;
     }

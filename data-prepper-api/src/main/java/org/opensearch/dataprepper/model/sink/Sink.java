@@ -13,7 +13,9 @@ import org.opensearch.dataprepper.model.plugin.PluginComponentType;
 import org.opensearch.dataprepper.model.pipeline.HeadlessPipeline;
 import org.opensearch.dataprepper.model.record.Record;
 
+import java.time.Duration;
 import java.util.Collection;
+import java.util.Optional;
 
 /**
  * Data Prepper sink interface. Sink may publish records to a disk, a file,
@@ -62,6 +64,16 @@ public interface Sink<T extends Record<?>> {
      */
     default boolean handlesFailedEvents() {
         return false;
+    }
+
+    /**
+     * Returns the longest time the sink may hold an event before it attempts to write it.
+     *
+     * @return the maximum flush delay, or empty if the sink does not hold events
+     * @since 2.18
+     */
+    default Optional<Duration> getMaximumFlushDelay() {
+        return Optional.empty();
     }
 
     /**

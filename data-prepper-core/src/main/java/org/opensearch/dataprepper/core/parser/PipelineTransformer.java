@@ -398,6 +398,10 @@ public class PipelineTransformer {
             final List<String> problems = strictAcknowledgementValidator.findProblems(
                     pipelineName, failurePipelineName, failurePipelineExists);
             if (problems.isEmpty()) {
+                final Optional<Duration> acknowledgementTimeout = pipeline.getSource().getAcknowledgementTimeout();
+                acknowledgementTimeout
+                        .flatMap(timeout -> strictAcknowledgementValidator.findFlushDelayWarning(pipelineName, failurePipelineName, timeout))
+                        .ifPresent(LOG::warn);
                 continue;
             }
             final String sourceName = Optional.ofNullable(pipelineConfigurationMap.get(pipelineName))

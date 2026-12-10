@@ -51,6 +51,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Optional;
@@ -220,6 +221,12 @@ public class OpenSearchSink extends AbstractSink<Record<Event>> {
   @Override
   public boolean handlesFailedEvents() {
     return openSearchSinkConfiguration.getPullIndexing() == null && indexType != IndexType.TSDB;
+  }
+
+  @Override
+  public Optional<Duration> getMaximumFlushDelay() {
+    final long flushTimeout = openSearchSinkConfig.getIndexConfiguration().getFlushTimeout();
+    return flushTimeout > 0 ? Optional.of(Duration.ofMillis(flushTimeout)) : Optional.empty();
   }
 
   @Override
