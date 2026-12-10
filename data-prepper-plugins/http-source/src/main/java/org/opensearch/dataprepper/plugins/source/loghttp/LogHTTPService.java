@@ -144,30 +144,34 @@ public class LogHTTPService {
                                                     final RequestAcknowledgementHandler handler,
                                                     final HttpAcknowledgementExceptionHandler exceptionHandler) throws Exception {
         final Timer.Sample sample = Timer.start();
+        serviceRequestContext.log().whenComplete().thenRun(() -> sample.stop(requestProcessDuration));
         serviceRequestContext.setAttr(HttpAcknowledgementExceptionHandler.REQUEST_ACCEPTED, Boolean.TRUE);
         if (unfinishedAcknowledgements.incrementAndGet() > maxPendingRequests) {
             unfinishedAcknowledgements.decrementAndGet();
-            sample.stop(requestProcessDuration);
             requestsRejectedPendingAcknowledgmentsCounter.increment();
             return exceptionHandler.retryableResponse(HttpStatus.TOO_MANY_REQUESTS, PENDING_ACKNOWLEDGMENTS_MESSAGE);
         }
+        final HttpData content = aggregatedHttpRequest.content();
+        final List<Record<Log>> records;
         final PendingRequestAcknowledgement pendingAcknowledgement;
         try {
-            final HttpData content = aggregatedHttpRequest.content();
-            final List<Record<Log>> records = parseRecords(content,
-                    Collections.unmodifiableMap(httpHeaderExtractor.extractHeaders(aggregatedHttpRequest)));
+            records = parseRecords(content, Collections.unmodifiableMap(httpHeaderExtractor.extractHeaders(aggregatedHttpRequest)));
             pendingAcknowledgement = handler.create(serviceRequestContext, records);
-            writeRecords(records, content);
         } catch (final Exception e) {
             unfinishedAcknowledgements.decrementAndGet();
-            sample.stop(requestProcessDuration);
+            throw e;
+        }
+        try {
+            writeRecords(records, content);
+        } catch (final Exception e) {
+            pendingAcknowledgement.abandon();
+            unfinishedAcknowledgements.decrementAndGet();
             throw e;
         }
         final CompletableFuture<Void> acknowledged = pendingAcknowledgement.complete();
         countUntilFinishedOrExpired(acknowledged, serviceRequestContext.requestTimeoutMillis() * ACKNOWLEDGEMENT_SET_EXPIRY_FACTOR);
         final RequestHeaders requestHeaders = aggregatedHttpRequest.headers();
         final CompletableFuture<HttpResponse> response = acknowledged.handle((ignored, failure) -> {
-            sample.stop(requestProcessDuration);
             if (serviceRequestContext.isTimedOut()) {
                 return HttpResponse.of(HttpStatus.REQUEST_TIMEOUT);
             }

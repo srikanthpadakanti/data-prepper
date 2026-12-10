@@ -17,6 +17,8 @@ import com.linecorp.armeria.common.HttpResponse;
 import com.linecorp.armeria.common.HttpStatus;
 import com.linecorp.armeria.common.MediaType;
 import com.linecorp.armeria.common.RequestHeaders;
+import com.linecorp.armeria.common.logging.RequestLog;
+import com.linecorp.armeria.common.logging.RequestLogAccess;
 import com.linecorp.armeria.server.ServiceRequestContext;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.DistributionSummary;
@@ -82,6 +84,12 @@ class LogHTTPServicePendingRequestsTest {
     private ServiceRequestContext serviceRequestContext;
     @Mock
     private PendingRequestAcknowledgement pendingRequestAcknowledgement;
+    @Mock
+    private RequestLogAccess requestLogAccess;
+    @Mock
+    private RequestLog requestLog;
+
+    private final CompletableFuture<RequestLog> requestLogCompleted = new CompletableFuture<>();
 
     private final HttpResponse rejectedResponse = HttpResponse.of(HttpStatus.TOO_MANY_REQUESTS);
 
@@ -93,6 +101,8 @@ class LogHTTPServicePendingRequestsTest {
         when(pluginMetrics.timer(LogHTTPService.REQUEST_PROCESS_DURATION)).thenReturn(timer);
         when(pluginMetrics.summary(LogHTTPService.PAYLOAD_SIZE)).thenReturn(payloadSizeSummary);
         lenient().when(pendingRequestAcknowledgement.complete()).thenReturn(new CompletableFuture<>());
+        lenient().when(serviceRequestContext.log()).thenReturn(requestLogAccess);
+        lenient().when(requestLogAccess.whenComplete()).thenReturn(requestLogCompleted);
         lenient().when(acknowledgementExceptionHandler.retryableResponse(eq(HttpStatus.TOO_MANY_REQUESTS), anyString()))
                 .thenReturn(rejectedResponse);
     }
@@ -129,6 +139,18 @@ class LogHTTPServicePendingRequestsTest {
     }
 
     @Test
+    void doPost_request_rejected_at_max_pending_requests_records_its_process_duration_once_when_the_response_is_sent() throws Exception {
+        final LogHTTPService objectUnderTest = createObjectUnderTest(0);
+
+        final HttpResponse response = objectUnderTest.doPost(serviceRequestContext, request(BODY));
+        verify(timer, never()).record(anyLong(), any(TimeUnit.class));
+        requestLogCompleted.complete(requestLog);
+
+        assertThat(response, sameInstance(rejectedResponse));
+        verify(timer, times(1)).record(anyLong(), eq(TimeUnit.NANOSECONDS));
+    }
+
+    @Test
     void doPost_request_that_fails_to_parse_releases_its_pending_request_slot() throws Exception {
         when(requestAcknowledgementHandler.create(any(), anyList())).thenReturn(pendingRequestAcknowledgement);
         final LogHTTPService objectUnderTest = createObjectUnderTest(1);
@@ -138,6 +160,7 @@ class LogHTTPServicePendingRequestsTest {
 
         assertThat(accepted, not(sameInstance(rejectedResponse)));
         verify(requestsRejectedPendingAcknowledgmentsCounter, never()).increment();
+        verify(pendingRequestAcknowledgement, never()).abandon();
     }
 
     @Test
@@ -166,6 +189,20 @@ class LogHTTPServicePendingRequestsTest {
 
         verify(requestAcknowledgementHandler, times(2)).create(any(), anyList());
         verify(requestsRejectedPendingAcknowledgmentsCounter, never()).increment();
+        verify(pendingRequestAcknowledgement, times(1)).abandon();
+        verify(pendingRequestAcknowledgement, times(1)).complete();
+    }
+
+    @Test
+    void doPost_request_that_is_never_acknowledged_records_its_process_duration_when_the_response_is_sent() throws Exception {
+        when(requestAcknowledgementHandler.create(any(), anyList())).thenReturn(pendingRequestAcknowledgement);
+        final LogHTTPService objectUnderTest = createObjectUnderTest(1);
+
+        objectUnderTest.doPost(serviceRequestContext, request(BODY));
+        verify(timer, never()).record(anyLong(), any(TimeUnit.class));
+        requestLogCompleted.complete(requestLog);
+
+        verify(timer, times(1)).record(anyLong(), eq(TimeUnit.NANOSECONDS));
     }
 
     @Test
@@ -180,7 +217,8 @@ class LogHTTPServicePendingRequestsTest {
         acknowledged.complete(null);
 
         assertThat(response.aggregate().get(10, TimeUnit.SECONDS).status(), equalTo(HttpStatus.REQUEST_TIMEOUT));
-        verify(timer).record(anyLong(), eq(TimeUnit.NANOSECONDS));
+        requestLogCompleted.complete(requestLog);
+        verify(timer, times(1)).record(anyLong(), eq(TimeUnit.NANOSECONDS));
     }
 
     private HttpResponse post(final LogHTTPService objectUnderTest, final String body) {
