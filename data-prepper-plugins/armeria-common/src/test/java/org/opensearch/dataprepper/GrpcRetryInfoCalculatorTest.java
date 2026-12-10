@@ -13,6 +13,8 @@ import com.google.protobuf.Any;
 import com.google.protobuf.ByteString;
 import com.google.rpc.RetryInfo;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.time.Duration;
 import java.util.Collections;
@@ -134,5 +136,21 @@ public class GrpcRetryInfoCalculatorTest {
                 .build();
 
         assertThat(RetryInfoCalculator.toRetryAfterSeconds(List.of(corrupt)), equalTo("1"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, 0, 1", "0, 100000000, 1", "1, 0, 1", "1, 500000000, 2", "2, 0, 2"})
+    void retryAfterSecondsFromDelay_rounds_up_to_whole_seconds(final long seconds, final int nanos, final String expected) {
+        assertThat(RetryInfoCalculator.retryAfterSecondsFromDelay(Duration.ofSeconds(seconds, nanos)), equalTo(expected));
+    }
+
+    @Test
+    void nextDelay_backs_off_like_createRetryInfo() {
+        final RetryInfoCalculator calculator = new RetryInfoCalculator(Duration.ofSeconds(1), Duration.ofSeconds(3));
+
+        assertThat(calculator.nextDelay(), equalTo(Duration.ofSeconds(1)));
+        assertThat(calculator.nextDelay(), equalTo(Duration.ofSeconds(1)));
+        assertThat(calculator.nextDelay(), equalTo(Duration.ofSeconds(2)));
+        assertThat(calculator.nextDelay(), equalTo(Duration.ofSeconds(3)));
     }
 }

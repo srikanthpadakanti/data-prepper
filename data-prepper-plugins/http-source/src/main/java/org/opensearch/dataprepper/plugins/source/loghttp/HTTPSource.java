@@ -64,7 +64,7 @@ public class HTTPSource implements Source<Record<Log>> {
     private final boolean acknowledgmentsEnabled;
     private final Optional<RequestAcknowledgementHandler> requestAcknowledgementHandler;
     private final Optional<HttpAcknowledgementExceptionHandler> acknowledgementExceptionHandler;
-    private final Optional<RetryAfterCalculator> retryAfterCalculator;
+    private final Optional<RetryInfoCalculator> retryInfoCalculator;
 
     public HTTPSource(final HTTPSourceConfig sourceConfig, final PluginMetrics pluginMetrics, final PluginFactory pluginFactory,
                       final PipelineDescription pipelineDescription) {
@@ -109,9 +109,8 @@ public class HTTPSource implements Source<Record<Log>> {
         acknowledgmentsEnabled = sourceConfig.isAcknowledgmentsEnabled();
         if (acknowledgmentsEnabled) {
             final RetryInfoConfig retryInfo = sourceConfig.getRetryInfo() != null ? sourceConfig.getRetryInfo() : new RetryInfoConfig();
-            final RetryAfterCalculator calculator = new RetryAfterCalculator(
-                    new RetryInfoCalculator(retryInfo.getMinDelay(), retryInfo.getMaxDelay()));
-            retryAfterCalculator = Optional.of(calculator);
+            final RetryInfoCalculator calculator = new RetryInfoCalculator(retryInfo.getMinDelay(), retryInfo.getMaxDelay());
+            retryInfoCalculator = Optional.of(calculator);
             requestAcknowledgementHandler = Optional.of(new RequestAcknowledgementHandler(Objects.requireNonNull(acknowledgementSetManager,
                     "acknowledgments require an AcknowledgementSetManager"),
                     Duration.ofMillis((long) sourceConfig.getRequestTimeoutInMillis() * LogHTTPService.ACKNOWLEDGEMENT_SET_EXPIRY_FACTOR),
@@ -119,7 +118,7 @@ public class HTTPSource implements Source<Record<Log>> {
             acknowledgementExceptionHandler = Optional.of(
                     new HttpAcknowledgementExceptionHandler(httpRequestExceptionHandler, calculator, pluginMetrics));
         } else {
-            retryAfterCalculator = Optional.empty();
+            retryInfoCalculator = Optional.empty();
             requestAcknowledgementHandler = Optional.empty();
             acknowledgementExceptionHandler = Optional.empty();
         }
@@ -149,7 +148,7 @@ public class HTTPSource implements Source<Record<Log>> {
             if (acknowledgementExceptionHandler.isPresent()) {
                 server = createServer.createHTTPServer(buffer, certificateProviderFactory, authenticationProvider,
                         acknowledgementExceptionHandler.get(), logHTTPService,
-                        retryAfterCalculator.<Supplier<String>>map(calculator -> calculator::nextRetryAfter).orElse(null));
+                        retryInfoCalculator.<Supplier<String>>map(calculator -> () -> RetryInfoCalculator.retryAfterSecondsFromDelay(calculator.nextDelay())).orElse(null));
             } else {
                 server = createServer.createHTTPServer(buffer, certificateProviderFactory, authenticationProvider,
                         httpRequestExceptionHandler, logHTTPService);

@@ -23,6 +23,7 @@ import com.linecorp.armeria.server.annotation.ExceptionHandlerFunction;
 import io.micrometer.core.instrument.Counter;
 import io.netty.util.AttributeKey;
 import org.opensearch.dataprepper.HttpRequestExceptionHandler;
+import org.opensearch.dataprepper.RetryInfoCalculator;
 import org.opensearch.dataprepper.exceptions.NegativeAcknowledgementException;
 import org.opensearch.dataprepper.exceptions.SourceShuttingDownException;
 import org.opensearch.dataprepper.metrics.PluginMetrics;
@@ -39,15 +40,15 @@ class HttpAcknowledgementExceptionHandler implements ExceptionHandlerFunction {
     private static final String BUFFER_FULL_MESSAGE = "The buffer is full. Retry the request.";
 
     private final HttpRequestExceptionHandler delegate;
-    private final RetryAfterCalculator retryAfterCalculator;
+    private final RetryInfoCalculator retryInfoCalculator;
     private final Counter acknowledgmentTimeoutsCounter;
     private final Counter requestTimeoutsCounter;
 
     HttpAcknowledgementExceptionHandler(final HttpRequestExceptionHandler delegate,
-                                        final RetryAfterCalculator retryAfterCalculator,
+                                        final RetryInfoCalculator retryInfoCalculator,
                                         final PluginMetrics pluginMetrics) {
         this.delegate = Objects.requireNonNull(delegate);
-        this.retryAfterCalculator = Objects.requireNonNull(retryAfterCalculator);
+        this.retryInfoCalculator = Objects.requireNonNull(retryInfoCalculator);
         this.acknowledgmentTimeoutsCounter = Objects.requireNonNull(pluginMetrics).counter(ACKNOWLEDGMENT_TIMEOUTS);
         this.requestTimeoutsCounter = pluginMetrics.counter(HttpRequestExceptionHandler.REQUEST_TIMEOUTS);
     }
@@ -76,7 +77,7 @@ class HttpAcknowledgementExceptionHandler implements ExceptionHandlerFunction {
     HttpResponse retryableResponse(final HttpStatus status, final String message) {
         return HttpResponse.of(ResponseHeaders.builder(status)
                         .contentType(MediaType.ANY_TYPE)
-                        .add(HttpHeaderNames.RETRY_AFTER, retryAfterCalculator.nextRetryAfter())
+                        .add(HttpHeaderNames.RETRY_AFTER, RetryInfoCalculator.retryAfterSecondsFromDelay(retryInfoCalculator.nextDelay()))
                         .build(),
                 HttpData.ofUtf8(message == null ? status.reasonPhrase() : message));
     }

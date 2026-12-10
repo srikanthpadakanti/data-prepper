@@ -24,10 +24,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.opensearch.dataprepper.HttpRequestExceptionHandler;
+import org.opensearch.dataprepper.RetryInfoCalculator;
 import org.opensearch.dataprepper.exceptions.NegativeAcknowledgementException;
 import org.opensearch.dataprepper.exceptions.SourceShuttingDownException;
 import org.opensearch.dataprepper.metrics.PluginMetrics;
 
+import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeoutException;
@@ -47,7 +49,7 @@ class HttpAcknowledgementExceptionHandlerTest {
     @Mock
     private HttpRequestExceptionHandler delegate;
     @Mock
-    private RetryAfterCalculator retryAfterCalculator;
+    private RetryInfoCalculator retryInfoCalculator;
     @Mock
     private PluginMetrics pluginMetrics;
     @Mock
@@ -66,12 +68,12 @@ class HttpAcknowledgementExceptionHandlerTest {
     }
 
     private HttpAcknowledgementExceptionHandler createObjectUnderTest() {
-        return new HttpAcknowledgementExceptionHandler(delegate, retryAfterCalculator, pluginMetrics);
+        return new HttpAcknowledgementExceptionHandler(delegate, retryInfoCalculator, pluginMetrics);
     }
 
     @Test
     void handleException_negative_acknowledgement_is_too_many_requests_with_retry_after() {
-        when(retryAfterCalculator.nextRetryAfter()).thenReturn(RETRY_AFTER);
+        when(retryInfoCalculator.nextDelay()).thenReturn(Duration.ofMillis(1500));
 
         final AggregatedHttpResponse response = createObjectUnderTest().handleException(serviceRequestContext, httpRequest,
                 new CompletionException(new NegativeAcknowledgementException(UUID.randomUUID().toString()))).aggregate().join();
@@ -83,7 +85,7 @@ class HttpAcknowledgementExceptionHandlerTest {
 
     @Test
     void handleException_shutting_down_is_service_unavailable_with_retry_after() {
-        when(retryAfterCalculator.nextRetryAfter()).thenReturn(RETRY_AFTER);
+        when(retryInfoCalculator.nextDelay()).thenReturn(Duration.ofMillis(1500));
 
         final AggregatedHttpResponse response = createObjectUnderTest().handleException(serviceRequestContext, httpRequest,
                 new SourceShuttingDownException(UUID.randomUUID().toString())).aggregate().join();
@@ -94,7 +96,7 @@ class HttpAcknowledgementExceptionHandlerTest {
 
     @Test
     void handleException_buffer_timeout_is_too_many_requests_with_retry_after() {
-        when(retryAfterCalculator.nextRetryAfter()).thenReturn(RETRY_AFTER);
+        when(retryInfoCalculator.nextDelay()).thenReturn(Duration.ofMillis(1500));
 
         final AggregatedHttpResponse response = createObjectUnderTest().handleException(serviceRequestContext, httpRequest,
                 new TimeoutException()).aggregate().join();
@@ -107,7 +109,7 @@ class HttpAcknowledgementExceptionHandlerTest {
 
     @Test
     void handleException_request_timeout_after_the_request_was_accepted_is_too_many_requests() {
-        when(retryAfterCalculator.nextRetryAfter()).thenReturn(RETRY_AFTER);
+        when(retryInfoCalculator.nextDelay()).thenReturn(Duration.ofMillis(1500));
         when(serviceRequestContext.attr(HttpAcknowledgementExceptionHandler.REQUEST_ACCEPTED)).thenReturn(Boolean.TRUE);
 
         final AggregatedHttpResponse response = createObjectUnderTest().handleException(serviceRequestContext, httpRequest,
