@@ -132,6 +132,7 @@ public class ArmeriaHttpService {
             }
             acknowledged = pendingAcknowledgement.map(PendingRequestAcknowledgement::complete).orElse(null);
         } catch (Exception e) {
+            pendingAcknowledgement.ifPresent(PendingRequestAcknowledgement::abandon);
             if (ServiceRequestContext.current().isTimedOut()) {
                 LOG.warn("Exception writing to buffer but request already timed out.", e);
                 return COMPLETED;

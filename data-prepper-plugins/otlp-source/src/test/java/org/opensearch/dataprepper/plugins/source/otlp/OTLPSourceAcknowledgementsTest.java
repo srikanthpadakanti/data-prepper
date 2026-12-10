@@ -55,6 +55,7 @@ import org.opensearch.dataprepper.plugins.GrpcBasicAuthenticationProvider;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -139,11 +140,14 @@ class OTLPSourceAcknowledgementsTest {
     @ValueSource(booleans = {true, false})
     void acknowledgement_flags_follow_the_configuration(final boolean acknowledgments) {
         when(pipelineDescription.getPipelineName()).thenReturn(UUID.randomUUID().toString());
-        final OTLPSource source = new OTLPSource(createConfig(acknowledgments, REQUEST_TIMEOUT_MILLIS), pluginMetrics, pluginFactory,
+        final OTLPSourceConfig config = createConfig(acknowledgments, REQUEST_TIMEOUT_MILLIS);
+        final OTLPSource source = new OTLPSource(config, pluginMetrics, pluginFactory,
                 pipelineDescription, acknowledgementSetManager);
 
         assertThat(source.areAcknowledgementsEnabled(), equalTo(acknowledgments));
         assertThat(source.requiresStrictAcknowledgementValidation(), equalTo(acknowledgments));
+        assertThat(source.getAcknowledgementTimeout(), equalTo(acknowledgments
+                ? Optional.of(Duration.ofMillis(config.getRequestTimeoutInMillis())) : Optional.empty()));
     }
 
     @Test

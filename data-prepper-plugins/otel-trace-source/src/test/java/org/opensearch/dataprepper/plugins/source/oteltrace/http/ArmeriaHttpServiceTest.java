@@ -168,6 +168,25 @@ class ArmeriaHttpServiceTest {
     }
 
     @Test
+    void exportTrace_with_acknowledgements_and_buffer_failure_abandons_acknowledgement() throws Exception {
+        final RequestAcknowledgementHandler requestAcknowledgementHandler = mock(RequestAcknowledgementHandler.class);
+        final PendingRequestAcknowledgement pendingAcknowledgement = mock(PendingRequestAcknowledgement.class);
+        when(requestAcknowledgementHandler.create(any(), any())).thenReturn(pendingAcknowledgement);
+        when(buffer.isByteBuffer()).thenReturn(false);
+        doThrow(new RuntimeException("Buffer error")).when(buffer).writeAll(any(), anyInt());
+        try (MockedStatic<ServiceRequestContext> mocked = mockStatic(ServiceRequestContext.class)) {
+            mocked.when(ServiceRequestContext::current).thenReturn(staticServiceRequestContext);
+            armeriaHttpService = new ArmeriaHttpService(buffer, new OTelProtoOpensearchCodec.OTelProtoDecoder(), pluginMetrics, 5000,
+                    Optional.of(requestAcknowledgementHandler));
+
+            assertThrows(BufferWriteException.class, () -> armeriaHttpService.exportTrace(createExportTraceRequest()));
+        }
+
+        verify(pendingAcknowledgement).abandon();
+        verify(pendingAcknowledgement, never()).complete();
+    }
+
+    @Test
     void exportTrace_with_negative_acknowledgement_completes_exceptionally() throws Exception {
         final RequestAcknowledgementHandler requestAcknowledgementHandler = mock(RequestAcknowledgementHandler.class);
         final PendingRequestAcknowledgement pendingAcknowledgement = mock(PendingRequestAcknowledgement.class);

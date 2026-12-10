@@ -20,6 +20,7 @@ import org.opensearch.dataprepper.model.peerforwarder.RequiresPeerForwarding;
 import org.opensearch.dataprepper.model.processor.Processor;
 import org.opensearch.dataprepper.model.sink.Sink;
 
+import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -54,6 +55,9 @@ class StrictAcknowledgementValidatorTest {
             "to the failure pipeline or to a DLQ. Use a sink that does or disable acknowledgments.";
     private static final String FAILURE_PIPELINE_PROBLEM_FORMAT = "Acknowledgments in pipeline [%s] require the failure pipeline [%s] " +
             "without a source. Define it or disable acknowledgments.";
+    private static final String FLUSH_DELAY_WARNING_FORMAT = "The acknowledgment timeout of %s for pipeline [%s] is not longer " +
+            "than the flush delay of %s of a sink that receives its events, so requests can time out while the sink holds " +
+            "their events and the clients send them again. Set the source request_timeout above the sink flush time.";
 
     private String pipelineName;
     private String downstreamPipelineName;
@@ -148,6 +152,27 @@ class StrictAcknowledgementValidatorTest {
     }
 
     @Test
+    void findProblems_includes_processor_problems_of_the_failure_pipeline() {
+        when(processor.holdsEvents()).thenReturn(true);
+        objectUnderTest.recordPipeline(pipelineName, Collections.emptyList());
+        objectUnderTest.recordPipeline(failurePipelineName, Collections.emptyList());
+        objectUnderTest.recordProcessor(failurePipelineName, pluginName, processor);
+
+        assertThat(objectUnderTest.findProblems(pipelineName, failurePipelineName, true),
+                contains(format(PROCESSOR_PROBLEM_FORMAT, pluginName, failurePipelineName)));
+    }
+
+    @Test
+    void findProblems_does_not_include_sink_problems_of_the_failure_pipeline() {
+        when(sink.handlesFailedEvents()).thenReturn(false);
+        objectUnderTest.recordPipeline(pipelineName, Collections.emptyList());
+        objectUnderTest.recordPipeline(failurePipelineName, Collections.emptyList());
+        objectUnderTest.recordSink(failurePipelineName, pluginName, sink);
+
+        assertThat(objectUnderTest.findProblems(pipelineName, failurePipelineName, true), empty());
+    }
+
+    @Test
     void findProblems_includes_problems_of_downstream_pipelines() {
         when(sink.handlesFailedEvents()).thenReturn(false);
         objectUnderTest.recordPipeline(pipelineName, List.of(downstreamPipelineName));
@@ -187,5 +212,84 @@ class StrictAcknowledgementValidatorTest {
 
         assertThat(objectUnderTest.findProblems(pipelineName, failurePipelineName, true),
                 contains(format(SINK_PROBLEM_FORMAT, pluginName, downstreamPipelineName)));
+    }
+
+    @Test
+    void findFlushDelayWarning_with_timeout_not_above_downstream_flush_delay_returns_warning() {
+        final Duration timeout = Duration.ofSeconds(10);
+        final Duration flushDelay = Duration.ofSeconds(60);
+        when(sink.handlesFailedEvents()).thenReturn(true);
+        when(sink.getMaximumFlushDelay()).thenReturn(Optional.of(flushDelay));
+        objectUnderTest.recordPipeline(pipelineName, List.of(downstreamPipelineName));
+        objectUnderTest.recordPipeline(downstreamPipelineName, Collections.emptyList());
+        objectUnderTest.recordSink(downstreamPipelineName, pluginName, sink);
+
+        assertThat(objectUnderTest.findFlushDelayWarning(pipelineName, failurePipelineName, timeout),
+                equalTo(Optional.of(format(FLUSH_DELAY_WARNING_FORMAT, timeout, pipelineName, flushDelay))));
+    }
+
+    @Test
+    void findFlushDelayWarning_with_timeout_equal_to_flush_delay_returns_warning() {
+        final Duration timeout = Duration.ofSeconds(10);
+        when(sink.handlesFailedEvents()).thenReturn(true);
+        when(sink.getMaximumFlushDelay()).thenReturn(Optional.of(timeout));
+        objectUnderTest.recordPipeline(pipelineName, Collections.emptyList());
+        objectUnderTest.recordSink(pipelineName, pluginName, sink);
+
+        assertThat(objectUnderTest.findFlushDelayWarning(pipelineName, failurePipelineName, timeout),
+                equalTo(Optional.of(format(FLUSH_DELAY_WARNING_FORMAT, timeout, pipelineName, timeout))));
+    }
+
+    @Test
+    void findFlushDelayWarning_with_timeout_above_every_flush_delay_returns_empty() {
+        final Sink otherSink = mock(Sink.class);
+        when(sink.handlesFailedEvents()).thenReturn(true);
+        when(sink.getMaximumFlushDelay()).thenReturn(Optional.of(Duration.ofSeconds(5)));
+        when(otherSink.handlesFailedEvents()).thenReturn(true);
+        when(otherSink.getMaximumFlushDelay()).thenReturn(Optional.of(Duration.ofSeconds(8)));
+        objectUnderTest.recordPipeline(pipelineName, Collections.emptyList());
+        objectUnderTest.recordSink(pipelineName, pluginName, sink);
+        objectUnderTest.recordSink(pipelineName, pluginName, otherSink);
+
+        assertThat(objectUnderTest.findFlushDelayWarning(pipelineName, failurePipelineName, Duration.ofSeconds(10)),
+                equalTo(Optional.empty()));
+    }
+
+    @Test
+    void findFlushDelayWarning_uses_the_largest_flush_delay_including_the_failure_pipeline() {
+        final Duration timeout = Duration.ofSeconds(10);
+        final Duration failurePipelineFlushDelay = Duration.ofSeconds(30);
+        final Sink failurePipelineSink = mock(Sink.class);
+        when(sink.handlesFailedEvents()).thenReturn(true);
+        when(sink.getMaximumFlushDelay()).thenReturn(Optional.of(Duration.ofSeconds(5)));
+        when(failurePipelineSink.getMaximumFlushDelay()).thenReturn(Optional.of(failurePipelineFlushDelay));
+        objectUnderTest.recordPipeline(pipelineName, Collections.emptyList());
+        objectUnderTest.recordPipeline(failurePipelineName, Collections.emptyList());
+        objectUnderTest.recordSink(pipelineName, pluginName, sink);
+        objectUnderTest.recordSink(failurePipelineName, pluginName, failurePipelineSink);
+
+        assertThat(objectUnderTest.findFlushDelayWarning(pipelineName, failurePipelineName, timeout),
+                equalTo(Optional.of(format(FLUSH_DELAY_WARNING_FORMAT, timeout, pipelineName, failurePipelineFlushDelay))));
+    }
+
+    @Test
+    void findFlushDelayWarning_without_flush_delays_returns_empty() {
+        when(sink.handlesFailedEvents()).thenReturn(true);
+        objectUnderTest.recordPipeline(pipelineName, Collections.emptyList());
+        objectUnderTest.recordSink(pipelineName, pluginName, sink);
+
+        assertThat(objectUnderTest.findFlushDelayWarning(pipelineName, null, Duration.ofSeconds(10)), equalTo(Optional.empty()));
+    }
+
+    @Test
+    void recordPipeline_again_clears_previously_recorded_flush_delays() {
+        when(sink.handlesFailedEvents()).thenReturn(true);
+        when(sink.getMaximumFlushDelay()).thenReturn(Optional.of(Duration.ofSeconds(60)));
+        objectUnderTest.recordPipeline(pipelineName, Collections.emptyList());
+        objectUnderTest.recordSink(pipelineName, pluginName, sink);
+        objectUnderTest.recordPipeline(pipelineName, Collections.emptyList());
+
+        assertThat(objectUnderTest.findFlushDelayWarning(pipelineName, failurePipelineName, Duration.ofSeconds(10)),
+                equalTo(Optional.empty()));
     }
 }

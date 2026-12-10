@@ -32,6 +32,7 @@ import org.opensearch.dataprepper.metrics.PluginMetrics;
 import org.opensearch.dataprepper.model.acknowledgements.AcknowledgementSet;
 import org.opensearch.dataprepper.model.acknowledgements.AcknowledgementSetManager;
 import org.opensearch.dataprepper.model.event.Event;
+import org.opensearch.dataprepper.model.event.EventHandle;
 import org.opensearch.dataprepper.model.record.Record;
 
 import java.time.Duration;
@@ -137,6 +138,11 @@ class RequestAcknowledgementHandlerTest {
     }
 
     @Test
+    void getRequestTimeout_returns_the_configured_request_timeout() {
+        assertThat(createObjectUnderTest().getRequestTimeout(), equalTo(REQUEST_TIMEOUT));
+    }
+
+    @Test
     void create_adds_every_event_and_uses_request_timeout_without_expiry_callback() {
         stubAcknowledgementSet();
         final Event event = mock(Event.class);
@@ -189,6 +195,33 @@ class RequestAcknowledgementHandlerTest {
         final CompletionException exception = assertThrows(CompletionException.class, acknowledged::join);
         assertThat(exception.getCause(), instanceOf(NegativeAcknowledgementException.class));
         verify(requestsNegativelyAcknowledgedCounter).increment();
+        verifyNoInteractions(requestsAcknowledgedCounter);
+    }
+
+    @Test
+    void abandon_releases_every_event_as_failed_and_completes_the_set() {
+        stubAcknowledgementSet();
+        final Event event = mock(Event.class);
+        final EventHandle eventHandle = mock(EventHandle.class);
+        when(event.getEventHandle()).thenReturn(eventHandle);
+        final List<Record<Object>> records = List.of(new Record<>(event), new Record<>(UUID.randomUUID().toString()));
+
+        createObjectUnderTest().create(requestContext, records).abandon();
+
+        final InOrder inOrder = inOrder(acknowledgementSet);
+        inOrder.verify(acknowledgementSet).release(eventHandle, false);
+        inOrder.verify(acknowledgementSet).complete();
+    }
+
+    @Test
+    void negative_acknowledgement_after_abandon_is_not_counted() {
+        stubAcknowledgementSet();
+        final PendingRequestAcknowledgement pending = createObjectUnderTest().create(requestContext, Collections.emptyList());
+
+        pending.abandon();
+        callbackCaptor.getValue().accept(false);
+
+        verifyNoInteractions(requestsNegativelyAcknowledgedCounter);
         verifyNoInteractions(requestsAcknowledgedCounter);
     }
 

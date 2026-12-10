@@ -146,6 +146,7 @@ public class PipelineTransformer {
             final Pipeline pipeline = pipelineEntry.getValue();
             pipeline.getSinks().forEach(sink -> sinkToSinkContextMap.get(sink).setForwardToPipelines(headlessPipelines));
         }
+        enableAcknowledgementsOnForwardToPipelines(pipelineMap, headlessPipelines);
         return pipelineMap;
     }
 
@@ -301,6 +302,20 @@ public class PipelineTransformer {
         wireFailurePipeline(pipelineMap);
     }
 
+    private void enableAcknowledgementsOnForwardToPipelines(final Map<String, Pipeline> pipelineMap,
+                                                           final Map<String, HeadlessPipeline> headlessPipelines) {
+        final boolean acknowledgementsEnabled = pipelineMap.entrySet().stream()
+                .filter(pipelineEntry -> !headlessPipelines.containsKey(pipelineEntry.getKey()))
+                .anyMatch(pipelineEntry -> pipelineEntry.getValue().areAcknowledgementsEnabled());
+        if (!acknowledgementsEnabled) {
+            return;
+        }
+        final String failurePipelineName = dataPrepperConfiguration.getFailurePipelineName();
+        headlessPipelines.keySet().stream()
+                .filter(pipelineName -> !pipelineName.equals(failurePipelineName))
+                .forEach(pipelineName -> pipelineMap.get(pipelineName).setAcknowledgementsEnabled(true));
+    }
+
     private void wireFailurePipeline(final Map<String, Pipeline> pipelineMap) {
         final String failurePipelineName = dataPrepperConfiguration.getFailurePipelineName();
         final Pipeline failurePipeline = pipelineMap.get(failurePipelineName);
@@ -383,6 +398,10 @@ public class PipelineTransformer {
             final List<String> problems = strictAcknowledgementValidator.findProblems(
                     pipelineName, failurePipelineName, failurePipelineExists);
             if (problems.isEmpty()) {
+                final Optional<Duration> acknowledgementTimeout = pipeline.getSource().getAcknowledgementTimeout();
+                acknowledgementTimeout
+                        .flatMap(timeout -> strictAcknowledgementValidator.findFlushDelayWarning(pipelineName, failurePipelineName, timeout))
+                        .ifPresent(LOG::warn);
                 continue;
             }
             final String sourceName = Optional.ofNullable(pipelineConfigurationMap.get(pipelineName))

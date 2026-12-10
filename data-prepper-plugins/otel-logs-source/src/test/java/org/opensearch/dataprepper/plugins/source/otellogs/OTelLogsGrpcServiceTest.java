@@ -466,7 +466,7 @@ public class OTelLogsGrpcServiceTest {
     }
 
     @Test
-    public void export_with_acknowledgements_and_buffer_failure_does_not_complete_acknowledgement() throws Exception {
+    public void export_with_acknowledgements_and_buffer_failure_abandons_acknowledgement() throws Exception {
         final RequestAcknowledgementHandler requestAcknowledgementHandler = mock(RequestAcknowledgementHandler.class);
         final PendingRequestAcknowledgement pendingAcknowledgement = mock(PendingRequestAcknowledgement.class);
         when(requestAcknowledgementHandler.create(eq(serviceRequestContext), any())).thenReturn(pendingAcknowledgement);
@@ -480,6 +480,7 @@ public class OTelLogsGrpcServiceTest {
         }
 
         verify(pendingAcknowledgement, never()).complete();
+        verify(pendingAcknowledgement).abandon();
         verify(requestAcknowledgementHandler, never()).respondWhenAcknowledged(any(), any(), any(), any(), any());
     }
 

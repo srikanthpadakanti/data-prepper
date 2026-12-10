@@ -12,7 +12,6 @@ package org.opensearch.dataprepper.plugins.source.oteltrace.http;
 
 
 import java.time.Duration;
-import java.util.List;
 import java.util.concurrent.TimeoutException;
 
 import org.opensearch.dataprepper.InvalidRequestExceptions;
@@ -56,7 +55,6 @@ public class HttpExceptionHandler implements ExceptionHandlerFunction {
     public static final String BAD_REQUESTS = "badRequests";
     public static final String REQUESTS_TOO_LARGE = "requestsTooLarge";
     public static final String INTERNAL_SERVER_ERROR = "internalServerError";
-    private static final long MINIMUM_RETRY_AFTER_SECONDS = 1;
 
     private final Counter requestTimeoutsCounter;
     private final Counter badRequestsCounter;
@@ -93,7 +91,8 @@ public class HttpExceptionHandler implements ExceptionHandlerFunction {
                     .contentType(MediaType.JSON);
             if (statusHolder.getHttpStatus() == HttpStatus.TOO_MANY_REQUESTS
                     || statusHolder.getHttpStatus() == HttpStatus.SERVICE_UNAVAILABLE) {
-                headersBuilder.add(HttpHeaderNames.RETRY_AFTER, createRetryAfter(statusHolder.getStatus().getDetailsList()));
+                headersBuilder.add(HttpHeaderNames.RETRY_AFTER,
+                        RetryInfoCalculator.toRetryAfterSeconds(statusHolder.getStatus().getDetailsList()));
             }
             return HttpResponse.of(headersBuilder.build(), HttpData.ofUtf8(printer.print(statusHolder.getStatus())));
         } catch (InvalidProtocolBufferException ipbe) {
@@ -147,17 +146,6 @@ public class HttpExceptionHandler implements ExceptionHandlerFunction {
         return createStatus(e, Status.Code.UNAVAILABLE).toBuilder()
                 .addDetails(Any.pack(retryInfoCalculator.createRetryInfo()))
                 .build();
-    }
-
-    private String createRetryAfter(final List<Any> details) throws InvalidProtocolBufferException {
-        for (final Any detail : details) {
-            if (detail.is(RetryInfo.class)) {
-                final RetryInfo retryInfo = detail.unpack(RetryInfo.class);
-                final long roundedUpSeconds = retryInfo.getRetryDelay().getSeconds() + (retryInfo.getRetryDelay().getNanos() > 0 ? 1 : 0);
-                return Long.toString(Math.max(MINIMUM_RETRY_AFTER_SECONDS, roundedUpSeconds));
-            }
-        }
-        return Long.toString(MINIMUM_RETRY_AFTER_SECONDS);
     }
 
     private com.google.rpc.Status createStatus(final Throwable e, final Status.Code code) {

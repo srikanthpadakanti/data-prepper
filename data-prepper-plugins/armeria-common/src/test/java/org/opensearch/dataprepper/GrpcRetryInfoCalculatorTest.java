@@ -9,10 +9,14 @@
 
 package org.opensearch.dataprepper;
 
+import com.google.protobuf.Any;
+import com.google.protobuf.ByteString;
 import com.google.rpc.RetryInfo;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.util.Collections;
+import java.util.List;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.equalTo;
@@ -88,5 +92,47 @@ public class GrpcRetryInfoCalculatorTest {
     private void sleep(RetryInfo retryInfo) throws InterruptedException {
         // make sure we let enough time pass by adding a few milliseconds on top
         Thread.sleep((retryInfo.getRetryDelay().getNanos() / 1_000_000) + 200 );
+    }
+
+    @Test
+    void toRetryAfterSeconds_rounds_partial_seconds_up() {
+        final RetryInfo retryInfo = RetryInfo.newBuilder()
+                .setRetryDelay(RetryInfo.getDefaultInstance().getRetryDelay().toBuilder().setSeconds(2).setNanos(1))
+                .build();
+
+        assertThat(RetryInfoCalculator.toRetryAfterSeconds(List.of(Any.pack(retryInfo))), equalTo("3"));
+    }
+
+    @Test
+    void toRetryAfterSeconds_with_delay_below_one_second_returns_one() {
+        final RetryInfo retryInfo = RetryInfo.newBuilder()
+                .setRetryDelay(RetryInfo.getDefaultInstance().getRetryDelay().toBuilder().setNanos(100_000_000))
+                .build();
+
+        assertThat(RetryInfoCalculator.toRetryAfterSeconds(List.of(Any.pack(retryInfo))), equalTo("1"));
+    }
+
+    @Test
+    void toRetryAfterSeconds_with_whole_seconds_returns_them() {
+        final RetryInfo retryInfo = RetryInfo.newBuilder()
+                .setRetryDelay(RetryInfo.getDefaultInstance().getRetryDelay().toBuilder().setSeconds(4))
+                .build();
+
+        assertThat(RetryInfoCalculator.toRetryAfterSeconds(List.of(Any.pack(retryInfo))), equalTo("4"));
+    }
+
+    @Test
+    void toRetryAfterSeconds_without_retry_info_returns_one() {
+        assertThat(RetryInfoCalculator.toRetryAfterSeconds(Collections.emptyList()), equalTo("1"));
+    }
+
+    @Test
+    void toRetryAfterSeconds_with_unparsable_retry_info_returns_one() {
+        final Any corrupt = Any.newBuilder()
+                .setTypeUrl("type.googleapis.com/" + RetryInfo.getDescriptor().getFullName())
+                .setValue(ByteString.copyFrom(new byte[]{(byte) 0xFF}))
+                .build();
+
+        assertThat(RetryInfoCalculator.toRetryAfterSeconds(List.of(corrupt)), equalTo("1"));
     }
 }

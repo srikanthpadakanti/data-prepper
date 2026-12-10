@@ -44,6 +44,8 @@ public class TestDataProvider {
     public static final String STRICT_ACKNOWLEDGEMENTS_PEER_FORWARDING_PROCESSOR_CONFIG_FILE =
             "src/test/resources/strict_acknowledgements_peer_forwarding_processor.yml";
     public static final String STRICT_ACKNOWLEDGEMENTS_BYTE_BUFFER_CONFIG_FILE = "src/test/resources/strict_acknowledgements_byte_buffer.yml";
+    public static final String STRICT_ACKNOWLEDGEMENTS_FORWARD_TO_VALID_CONFIG_FILE =
+            "src/test/resources/strict_acknowledgements_forward_to_valid.yml";
     public static final String STRICT_ACKNOWLEDGEMENTS_FORWARD_TO_PROCESSOR_HOLDS_EVENTS_CONFIG_FILE =
             "src/test/resources/strict_acknowledgements_forward_to_processor_holds_events.yml";
     public static final String STRICT_ACKNOWLEDGEMENTS_FAILURE_PIPELINE_WITH_SOURCE_CONFIG_FILE =

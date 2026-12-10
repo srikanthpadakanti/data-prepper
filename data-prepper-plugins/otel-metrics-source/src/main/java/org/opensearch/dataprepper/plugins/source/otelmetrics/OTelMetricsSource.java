@@ -103,6 +103,11 @@ public class OTelMetricsSource implements Source<Record<? extends Metric>> {
     }
 
     @Override
+    public Optional<Duration> getAcknowledgementTimeout() {
+        return requestAcknowledgementHandler.map(RequestAcknowledgementHandler::getRequestTimeout);
+    }
+
+    @Override
     public ByteDecoder getDecoder() {
         return byteDecoder;
     }

@@ -14,6 +14,8 @@ import org.opensearch.dataprepper.model.event.Event;
 import org.opensearch.dataprepper.model.pipeline.HeadlessPipeline;
 import org.junit.jupiter.api.Test;
 
+import java.util.Optional;
+
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -34,6 +36,13 @@ public class SourceTest {
       final Source<Record<Event>> objectUnderTest = mock(Source.class);
       when(objectUnderTest.requiresStrictAcknowledgementValidation()).thenCallRealMethod();
       assertThat(objectUnderTest.requiresStrictAcknowledgementValidation(), equalTo(false));
+    }
+
+    @Test
+    void getAcknowledgementTimeout_by_default_returns_empty() {
+      final Source<Record<Event>> objectUnderTest = mock(Source.class);
+      when(objectUnderTest.getAcknowledgementTimeout()).thenCallRealMethod();
+      assertThat(objectUnderTest.getAcknowledgementTimeout(), equalTo(Optional.empty()));
     }
 
     @Test

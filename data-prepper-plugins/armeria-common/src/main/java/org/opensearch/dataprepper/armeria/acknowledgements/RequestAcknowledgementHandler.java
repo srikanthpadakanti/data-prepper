@@ -24,10 +24,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -95,14 +98,18 @@ public class RequestAcknowledgementHandler {
         requestContext.log().whenComplete().thenRun(this::decrementPendingRequests);
 
         final CompletableFuture<Void> result = new CompletableFuture<>();
+        final AtomicBoolean abandoned = new AtomicBoolean(false);
         final AcknowledgementSet acknowledgementSet = acknowledgementSetManager.create(
-                success -> onAcknowledgement(result, success), requestTimeout, false);
+                success -> onAcknowledgement(result, success, abandoned.get()), requestTimeout, false);
+        final List<Event> events = new ArrayList<>();
         for (final Record<?> record : records) {
             if (record.getData() instanceof Event) {
-                acknowledgementSet.add((Event) record.getData());
+                final Event event = (Event) record.getData();
+                acknowledgementSet.add(event);
+                events.add(event);
             }
         }
-        return new PendingRequestAcknowledgement(acknowledgementSet, result);
+        return new PendingRequestAcknowledgement(acknowledgementSet, result, events, abandoned);
     }
 
     /**
@@ -146,6 +153,15 @@ public class RequestAcknowledgementHandler {
     }
 
     /**
+     * Returns how long a request waits for its events to be acknowledged.
+     *
+     * @return the request timeout used as the acknowledgement set expiry
+     */
+    public Duration getRequestTimeout() {
+        return requestTimeout;
+    }
+
+    /**
      * Rejects new requests from now on.
      */
     public void prepareForShutdown() {
@@ -178,12 +194,14 @@ public class RequestAcknowledgementHandler {
         return true;
     }
 
-    private void onAcknowledgement(final CompletableFuture<Void> result, final boolean success) {
+    private void onAcknowledgement(final CompletableFuture<Void> result, final boolean success, final boolean abandoned) {
         if (success) {
             requestsAcknowledgedCounter.increment();
             result.complete(null);
         } else {
-            requestsNegativelyAcknowledgedCounter.increment();
+            if (!abandoned) {
+                requestsNegativelyAcknowledgedCounter.increment();
+            }
             result.completeExceptionally(new NegativeAcknowledgementException(NEGATIVE_ACKNOWLEDGEMENT_MESSAGE));
         }
     }

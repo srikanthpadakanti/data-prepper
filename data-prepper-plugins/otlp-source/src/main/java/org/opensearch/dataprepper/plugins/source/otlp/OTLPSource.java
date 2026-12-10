@@ -125,6 +125,11 @@ public class OTLPSource implements Source<Record<Object>> {
   }
 
   @Override
+  public Optional<Duration> getAcknowledgementTimeout() {
+    return requestAcknowledgementHandler.map(RequestAcknowledgementHandler::getRequestTimeout);
+  }
+
+  @Override
   public void start(Buffer<Record<Object>> buffer) {
     if (buffer == null) {
       throw new IllegalStateException("Buffer provided is null");
