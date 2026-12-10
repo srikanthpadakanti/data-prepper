@@ -60,6 +60,11 @@ public class HeadlessPipelineSource implements Source<Record<Event>>, HeadlessPi
         this.acknowledgementsEnabled = acknowledgementsEnabled;
     }
     
+    @Override
+    public boolean areAcknowledgementsEnabled() {
+        return acknowledgementsEnabled;
+    }
+
     @VisibleForTesting
     public boolean getAcknowledgementsEnabled() {
         return acknowledgementsEnabled;

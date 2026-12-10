@@ -64,6 +64,15 @@ class HeadlessPipelineSourceTest {
     }
 
     @Test
+    void areAcknowledgementsEnabled_reports_the_enabled_state() {
+        headlessPipelineSource = createObjectUnderTest();
+
+        assertThat(headlessPipelineSource.areAcknowledgementsEnabled(), equalTo(false));
+        headlessPipelineSource.setAcknowledgementsEnabled(true);
+        assertThat(headlessPipelineSource.areAcknowledgementsEnabled(), equalTo(true));
+    }
+
+    @Test
     public void testSendEvents() throws Exception {
         doNothing().when(buffer).writeAll(any(Collection.class), any(Integer.class));
         headlessPipelineSource = createObjectUnderTest();

@@ -146,6 +146,7 @@ public class PipelineTransformer {
             final Pipeline pipeline = pipelineEntry.getValue();
             pipeline.getSinks().forEach(sink -> sinkToSinkContextMap.get(sink).setForwardToPipelines(headlessPipelines));
         }
+        enableAcknowledgementsOnForwardToPipelines(pipelineMap, headlessPipelines);
         return pipelineMap;
     }
 
@@ -299,6 +300,20 @@ public class PipelineTransformer {
             processRemoveIfRequired(pipelineName, pipelineConfigurationMap, pipelineMap);
         }
         wireFailurePipeline(pipelineMap);
+    }
+
+    private void enableAcknowledgementsOnForwardToPipelines(final Map<String, Pipeline> pipelineMap,
+                                                           final Map<String, HeadlessPipeline> headlessPipelines) {
+        final boolean acknowledgementsEnabled = pipelineMap.entrySet().stream()
+                .filter(pipelineEntry -> !headlessPipelines.containsKey(pipelineEntry.getKey()))
+                .anyMatch(pipelineEntry -> pipelineEntry.getValue().areAcknowledgementsEnabled());
+        if (!acknowledgementsEnabled) {
+            return;
+        }
+        final String failurePipelineName = dataPrepperConfiguration.getFailurePipelineName();
+        headlessPipelines.keySet().stream()
+                .filter(pipelineName -> !pipelineName.equals(failurePipelineName))
+                .forEach(pipelineName -> pipelineMap.get(pipelineName).setAcknowledgementsEnabled(true));
     }
 
     private void wireFailurePipeline(final Map<String, Pipeline> pipelineMap) {
