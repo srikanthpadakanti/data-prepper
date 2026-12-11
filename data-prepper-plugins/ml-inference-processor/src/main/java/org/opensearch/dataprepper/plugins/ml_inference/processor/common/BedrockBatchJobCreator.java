@@ -25,6 +25,7 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static org.opensearch.dataprepper.logging.DataPrepperMarkers.NOISY;
@@ -283,48 +284,36 @@ public class BedrockBatchJobCreator extends AbstractBatchJobCreator {
         }
 
         LOG.warn(THROTTLED_AT_SHUTDOWN_LOG_FORMAT, throttledAtShutdown.size());
+        final MLBatchJobException throttledAtShutdownException = new MLBatchJobException(TOO_MANY_REQUESTS, THROTTLED_AT_SHUTDOWN_MESSAGE);
+        failRetryRecords(throttledAtShutdown, resultRecords, retryRecord -> throttledAtShutdownException, TOO_MANY_REQUESTS);
+    }
 
+    private void handleExpiredRecords(List<RetryRecord> expiredRecords, List<Record<Event>> resultRecords) {
+        failRetryRecords(expiredRecords, resultRecords, expiredRecord -> {
+            final String errorMessage = String.format(
+                    "Record expired after %d retries over %d minutes",
+                    expiredRecord.getRetryCount(),
+                    maxRetryTimeWindow / 60000
+            );
+            LOG.error(NOISY, "Record expired from throttle queue: {}", errorMessage);
+            return new MLBatchJobException(HttpURLConnection.HTTP_CLIENT_TIMEOUT, errorMessage);
+        }, HttpURLConnection.HTTP_CLIENT_TIMEOUT);
+    }
+
+    private void failRetryRecords(final List<RetryRecord> retryRecords,
+                                  final List<Record<Event>> resultRecords,
+                                  final Function<RetryRecord, MLBatchJobException> exceptionForRecord,
+                                  final int statusCode) {
         final List<Record<Event>> failedRecords = new ArrayList<>();
         final List<DlqObject> dlqObjects = new ArrayList<>();
-        final MLBatchJobException throttledAtShutdownException = new MLBatchJobException(TOO_MANY_REQUESTS, THROTTLED_AT_SHUTDOWN_MESSAGE);
-        for (final RetryRecord retryRecord : throttledAtShutdown) {
+        for (final RetryRecord retryRecord : retryRecords) {
             handleFailure(
                     retryRecord.getRecord(),
                     resultRecords,
                     failedRecords,
                     dlqObjects,
-                    throttledAtShutdownException,
-                    TOO_MANY_REQUESTS
-            );
-        }
-        pushToDlq(dlqObjects);
-        numberOfRecordsFailedCounter.increment(failedRecords.size());
-    }
-
-    private void handleExpiredRecords(List<RetryRecord> expiredRecords, List<Record<Event>> resultRecords) {
-        if (expiredRecords.isEmpty()) {
-            return;
-        }
-
-        List<Record<Event>> failedRecords = new ArrayList<>();
-        List<DlqObject> dlqObjects = new ArrayList<>();
-
-        for (RetryRecord expiredRecord : expiredRecords) {
-            String errorMessage = String.format(
-                    "Record expired after %d retries over %d minutes",
-                    expiredRecord.getRetryCount(),
-                    maxRetryTimeWindow / 60000
-            );
-
-            LOG.error(NOISY, "Record expired from throttle queue: {}", errorMessage);
-
-            handleFailure(
-                    expiredRecord.getRecord(),
-                    resultRecords,
-                    failedRecords,
-                    dlqObjects,
-                    new MLBatchJobException(HttpURLConnection.HTTP_CLIENT_TIMEOUT, errorMessage),
-                    HttpURLConnection.HTTP_CLIENT_TIMEOUT
+                    exceptionForRecord.apply(retryRecord),
+                    statusCode
             );
         }
 
