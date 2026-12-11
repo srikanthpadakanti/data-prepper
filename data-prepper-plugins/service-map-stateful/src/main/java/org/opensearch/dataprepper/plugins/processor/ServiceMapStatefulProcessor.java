@@ -163,7 +163,13 @@ public class ServiceMapStatefulProcessor extends AbstractProcessor<Record<Event>
      */
     @Override
     public Collection<Record<Event>> doExecute(Collection<Record<Event>> records) {
-        final Collection<Record<Event>> relationships = windowDurationHasPassed() ? evaluateEdges() : EMPTY_COLLECTION;
+        final Collection<Record<Event>> relationships;
+        try {
+            relationships = windowDurationHasPassed() ? evaluateEdges() : EMPTY_COLLECTION;
+        } catch (final RuntimeException e) {
+            records.forEach(record -> windowAcknowledgements.releaseAsFailed(record.getData()));
+            throw e;
+        }
         final Map<byte[], ServiceMapStateData> batchStateData = new TreeMap<>(SignedBytes.lexicographicalComparator());
         final Map<byte[], String> batchTraceGroups = new TreeMap<>(SignedBytes.lexicographicalComparator());
         final List<Event> acceptedSpans = new ArrayList<>();

@@ -220,6 +220,31 @@ class ServiceMapStatefulProcessorAcknowledgementsTest {
         assertThat(relationships, not(empty()));
     }
 
+    @Test
+    void doExecute_evaluation_failure_releases_the_input_spans_negatively() throws Exception {
+        final ServiceMapStatefulProcessor processor = createProcessors(1).get(0);
+        processor.doExecute(spansIn(new CountingAcknowledgementSet(), 1));
+        final Field barrierField = ServiceMapStatefulProcessor.class.getDeclaredField("allThreadsCyclicBarrier");
+        barrierField.setAccessible(true);
+        final Object storedBarrier = barrierField.get(null);
+        final CyclicBarrier failingBarrier = mock(CyclicBarrier.class);
+        when(failingBarrier.await()).thenThrow(new BrokenBarrierException());
+        when(clock.millis()).thenReturn(FIRST_ROTATION_MILLIS);
+        final CountingAcknowledgementSet acknowledgementSet = new CountingAcknowledgementSet();
+        final List<Record<Event>> spans = spansIn(acknowledgementSet, 1);
+        try {
+            barrierField.set(null, failingBarrier);
+            assertThrows(RuntimeException.class, () -> processor.doExecute(spans));
+        } finally {
+            barrierField.set(null, storedBarrier);
+            barrierField.setAccessible(false);
+        }
+        spans.forEach(span -> span.getData().getEventHandle().release(true));
+
+        assertThat(acknowledgementSet.isDone(), equalTo(true));
+        assertThat(acknowledgementSet.getResult(), equalTo(false));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"currentWindow", "currentTraceGroupWindow"})
     void doExecute_store_failure_releases_the_spans_negatively(final String windowFieldName) throws ReflectiveOperationException {
