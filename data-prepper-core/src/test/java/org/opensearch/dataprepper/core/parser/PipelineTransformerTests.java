@@ -437,6 +437,20 @@ class PipelineTransformerTests {
     }
 
     @Test
+    void transformConfiguration_with_strict_acknowledgements_enables_acknowledgements_on_pipelines_connected_to_forward_to_pipelines() {
+        when(dataPrepperConfiguration.getFailurePipelineName()).thenReturn(DataPrepperConfiguration.DEFAULT_FAILURE_PIPELINE_NAME);
+        mockDataPrepperConfigurationAccesses();
+        final PipelineTransformer pipelineTransformer =
+                createObjectUnderTest(TestDataProvider.STRICT_ACKNOWLEDGEMENTS_FORWARD_TO_PIPELINE_SINK_CONFIG_FILE);
+
+        final Map<String, Pipeline> pipelineMap = pipelineTransformer.transformConfiguration(this.pipelinesDataFlowModel);
+
+        verify(pluginErrorsHandler, never()).handleErrors(anyCollection());
+        assertThat(pipelineMap.get("forwarded-pipeline").areAcknowledgementsEnabled(), equalTo(true));
+        assertThat(pipelineMap.get("connected-pipeline").areAcknowledgementsEnabled(), equalTo(true));
+    }
+
+    @Test
     void transformConfiguration_with_non_strict_acknowledgements_does_not_enable_acknowledgements_on_forward_to_pipelines() {
         when(dataPrepperConfiguration.getFailurePipelineName()).thenReturn(DataPrepperConfiguration.DEFAULT_FAILURE_PIPELINE_NAME);
         mockDataPrepperConfigurationAccesses();

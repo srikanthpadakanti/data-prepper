@@ -50,6 +50,7 @@ import org.slf4j.LoggerFactory;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
@@ -324,7 +325,22 @@ public class PipelineTransformer {
                         pipelineMap.get(forwardToPipelineName).setAcknowledgementsEnabled(true);
                         pipelineNamesToVisit.add(forwardToPipelineName);
                     });
+            connectedSinkPipelineNames(pipelineMap.get(pipelineName)).stream()
+                    .filter(pipelineMap::containsKey)
+                    .filter(connectedPipelineName -> !connectedPipelineName.equals(failurePipelineName))
+                    .forEach(connectedPipelineName -> {
+                        sourceConnectorMap.get(connectedPipelineName).enableAcknowledgements();
+                        pipelineNamesToVisit.add(connectedPipelineName);
+                    });
         }
+    }
+
+    private Set<String> connectedSinkPipelineNames(final Pipeline pipeline) {
+        final Collection<Sink> sinks = pipeline.getSinks();
+        return sourceConnectorMap.entrySet().stream()
+                .filter(connectorEntry -> sinks.contains(connectorEntry.getValue()))
+                .map(Map.Entry::getKey)
+                .collect(Collectors.toSet());
     }
 
     private Set<String> forwardToPipelineNames(final Pipeline pipeline) {
