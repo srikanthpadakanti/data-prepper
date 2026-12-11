@@ -30,6 +30,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.opensearch.dataprepper.armeria.acknowledgements.PendingRequestAcknowledgement;
 import org.opensearch.dataprepper.armeria.acknowledgements.RequestAcknowledgementHandler;
+import org.opensearch.dataprepper.exceptions.SourceShuttingDownException;
 import org.opensearch.dataprepper.metrics.PluginMetrics;
 import org.opensearch.dataprepper.model.buffer.Buffer;
 import org.opensearch.dataprepper.model.log.Log;
@@ -148,6 +149,18 @@ class LogHTTPServicePendingRequestsTest {
 
         assertThat(response, sameInstance(rejectedResponse));
         verify(timer, times(1)).record(anyLong(), eq(TimeUnit.NANOSECONDS));
+    }
+
+    @Test
+    void doPost_when_shutting_down_at_max_pending_requests_throws_SourceShuttingDownException_instead_of_rejecting() {
+        doThrow(new SourceShuttingDownException("shutting down")).when(requestAcknowledgementHandler).rejectIfShuttingDown();
+        final LogHTTPService objectUnderTest = createObjectUnderTest(0);
+
+        assertThrows(SourceShuttingDownException.class, () -> objectUnderTest.doPost(serviceRequestContext, request(BODY)));
+
+        verify(requestsRejectedPendingAcknowledgmentsCounter, never()).increment();
+        verify(acknowledgementExceptionHandler, never()).retryableResponse(any(), anyString());
+        verify(requestAcknowledgementHandler, never()).create(any(), anyList());
     }
 
     @Test

@@ -146,6 +146,7 @@ public class LogHTTPService {
         final Timer.Sample sample = Timer.start();
         serviceRequestContext.log().whenComplete().thenRun(() -> sample.stop(requestProcessDuration));
         serviceRequestContext.setAttr(HttpAcknowledgementExceptionHandler.REQUEST_ACCEPTED, Boolean.TRUE);
+        handler.rejectIfShuttingDown();
         if (unfinishedAcknowledgements.incrementAndGet() > maxPendingRequests) {
             unfinishedAcknowledgements.decrementAndGet();
             requestsRejectedPendingAcknowledgmentsCounter.increment();

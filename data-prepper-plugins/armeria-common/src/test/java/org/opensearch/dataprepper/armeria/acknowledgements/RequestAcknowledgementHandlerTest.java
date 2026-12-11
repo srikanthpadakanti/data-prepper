@@ -238,6 +238,26 @@ class RequestAcknowledgementHandlerTest {
     }
 
     @Test
+    void rejectIfShuttingDown_after_prepareForShutdown_throws_SourceShuttingDownException() {
+        final RequestAcknowledgementHandler objectUnderTest = createObjectUnderTest();
+        objectUnderTest.prepareForShutdown();
+
+        assertThrows(SourceShuttingDownException.class, objectUnderTest::rejectIfShuttingDown);
+
+        verify(requestsRejectedShuttingDownCounter).increment();
+        assertThat(pendingRequestsGaugeValue(), equalTo(0.0));
+    }
+
+    @Test
+    void rejectIfShuttingDown_before_prepareForShutdown_does_not_throw() {
+        final RequestAcknowledgementHandler objectUnderTest = createObjectUnderTest();
+
+        objectUnderTest.rejectIfShuttingDown();
+
+        verifyNoInteractions(requestsRejectedShuttingDownCounter);
+    }
+
+    @Test
     void request_is_pending_until_its_response_is_complete() {
         stubAcknowledgementSet();
         final RequestAcknowledgementHandler objectUnderTest = createObjectUnderTest();

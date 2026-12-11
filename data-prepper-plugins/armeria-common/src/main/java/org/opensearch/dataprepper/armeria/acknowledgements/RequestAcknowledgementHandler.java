@@ -90,10 +90,11 @@ public class RequestAcknowledgementHandler {
     public PendingRequestAcknowledgement create(final ServiceRequestContext requestContext,
                                                 final Collection<? extends Record<?>> records) {
         pendingRequests.incrementAndGet();
-        if (shuttingDown) {
+        try {
+            rejectIfShuttingDown();
+        } catch (final SourceShuttingDownException e) {
             decrementPendingRequests();
-            requestsRejectedShuttingDownCounter.increment();
-            throw new SourceShuttingDownException(SHUTTING_DOWN_MESSAGE);
+            throw e;
         }
         requestContext.log().whenComplete().thenRun(this::decrementPendingRequests);
 
@@ -159,6 +160,18 @@ public class RequestAcknowledgementHandler {
      */
     public Duration getRequestTimeout() {
         return requestTimeout;
+    }
+
+    /**
+     * Rejects the request if the source is shutting down.
+     *
+     * @throws SourceShuttingDownException if the source is shutting down
+     */
+    public void rejectIfShuttingDown() {
+        if (shuttingDown) {
+            requestsRejectedShuttingDownCounter.increment();
+            throw new SourceShuttingDownException(SHUTTING_DOWN_MESSAGE);
+        }
     }
 
     /**
