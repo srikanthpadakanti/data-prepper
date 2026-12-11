@@ -90,20 +90,28 @@ public class HeadlessPipelineSource implements Source<Record<Event>>, HeadlessPi
                 break;
             } catch (Exception e) {
                 LOG.error(NOISY, "Failed to write to failure pipeline.", e);
-                if (acknowledgementsEnabled && !(e instanceof SizeOverflowException)) {
+                if (acknowledgementsEnabled && !(e instanceof SizeOverflowException) && !isStopRequested.get()) {
                     /* If acknowledgements enabled, better to retry here than retrying from the beginning */
-                    try {
-                        Thread.sleep(1000);
-                    } catch (InterruptedException ie) {
+                    if (waitBeforeRetry()) {
+                        continue;
                     }
-                } else {
-                    numberOfEventsFailed.increment(records.size());
-                    for (final Record record: records) {
-                        ((Event)record.getData()).getEventHandle().release(false);
-                    }
-                    break;
                 }
+                numberOfEventsFailed.increment(records.size());
+                for (final Record record: records) {
+                    ((Event)record.getData()).getEventHandle().release(false);
+                }
+                break;
             }
+        }
+    }
+
+    private boolean waitBeforeRetry() {
+        try {
+            Thread.sleep(1000);
+            return !isStopRequested.get();
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
         }
     }
 }
