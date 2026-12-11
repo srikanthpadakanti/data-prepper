@@ -553,18 +553,29 @@ public class OTelApmServiceMapProcessor extends AbstractProcessor<Record<Event>,
 
     private boolean awaitAllWorkersForEvaluation() throws InterruptedException, BrokenBarrierException {
         if (!shutdownRequested) {
-            allThreadsCyclicBarrier.await();
-            return true;
+            try {
+                allThreadsCyclicBarrier.await();
+                return true;
+            } catch (final BrokenBarrierException e) {
+                if (!shutdownRequested) {
+                    throw e;
+                }
+                return abandonShutdownEvaluation();
+            }
         }
         try {
             allThreadsCyclicBarrier.await(shutdownBarrierTimeout.toMillis(), TimeUnit.MILLISECONDS);
             return true;
         } catch (final TimeoutException | BrokenBarrierException e) {
-            LOG.warn("Not every worker reached the APM service map evaluation during shutdown within {}; " +
-                    "releasing the unevaluated spans as failed", shutdownBarrierTimeout);
-            shutdownEvaluationAbandoned = true;
-            return false;
+            return abandonShutdownEvaluation();
         }
+    }
+
+    private boolean abandonShutdownEvaluation() {
+        LOG.warn("Not every worker reached the APM service map evaluation during shutdown within {}; " +
+                "releasing the unevaluated spans as failed", shutdownBarrierTimeout);
+        shutdownEvaluationAbandoned = true;
+        return false;
     }
 
     /**

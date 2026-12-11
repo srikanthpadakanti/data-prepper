@@ -45,6 +45,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.greaterThan;
@@ -420,6 +421,32 @@ class ServiceMapStatefulProcessorAcknowledgementsTest {
 
         assertThat(acknowledgementSet.isDone(), equalTo(true));
         assertThat(acknowledgementSet.getResult(), equalTo(false));
+    }
+
+    @Test
+    void prepareForShutdown_while_a_worker_waits_without_timeout_abandons_the_evaluation_for_that_worker()
+            throws Exception {
+        final List<ServiceMapStatefulProcessor> workers = createProcessors(3);
+        final Field barrierField = ServiceMapStatefulProcessor.class.getDeclaredField("allThreadsCyclicBarrier");
+        barrierField.setAccessible(true);
+        final CyclicBarrier barrier = (CyclicBarrier) barrierField.get(null);
+        final Field barrierTimeoutField = ServiceMapStatefulProcessor.class.getDeclaredField("shutdownBarrierTimeout");
+        barrierTimeoutField.setAccessible(true);
+        when(clock.millis()).thenReturn(FIRST_ROTATION_MILLIS);
+        executorService = Executors.newSingleThreadExecutor();
+
+        final Future<Collection<Record<Event>>> waitingWorker =
+                executorService.submit(() -> workers.get(0).doExecute(Collections.emptyList()));
+        await().atMost(Duration.ofSeconds(5)).until(() -> barrier.getNumberWaiting() == 1);
+        workers.get(0).prepareForShutdown();
+        barrierTimeoutField.set(null, Duration.ofMillis(100));
+
+        final Collection<Record<Event>> timedOutRelationships =
+                assertTimeoutPreemptively(Duration.ofSeconds(5), () -> workers.get(1).doExecute(Collections.emptyList()));
+
+        assertThat(timedOutRelationships, empty());
+        assertThat(waitingWorker.get(5, TimeUnit.SECONDS), empty());
+        assertThat(workers.get(0).isReadyForShutdown(), equalTo(true));
     }
 
     private List<ServiceMapStatefulProcessor> createProcessors(final int workerCount) {

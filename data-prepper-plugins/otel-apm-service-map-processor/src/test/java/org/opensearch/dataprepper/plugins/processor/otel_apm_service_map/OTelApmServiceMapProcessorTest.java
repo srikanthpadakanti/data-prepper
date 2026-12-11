@@ -53,6 +53,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
@@ -64,6 +68,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.hamcrest.CoreMatchers.equalTo;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
@@ -2585,6 +2590,42 @@ class OTelApmServiceMapProcessorTest extends BaseDataPrepperPluginStandardTestSu
 
         assertThat(acknowledgementSet.isDone(), equalTo(true));
         assertThat(acknowledgementSet.getResult(), equalTo(false));
+    }
+
+    @Test
+    void prepareForShutdown_while_a_worker_waits_without_timeout_abandons_the_evaluation_for_that_worker()
+            throws Exception {
+        final File dir = new File(tempDir, "acks-shutdown-untimed-waiter-" + System.nanoTime());
+        dir.mkdirs();
+        final OTelApmServiceMapProcessor waitingProcessor =
+                new OTelApmServiceMapProcessor(Duration.ofSeconds(60), dir, clock, 3, eventFactory, pluginMetrics);
+        final OTelApmServiceMapProcessor timedProcessor =
+                new OTelApmServiceMapProcessor(Duration.ofSeconds(60), dir, clock, 3, eventFactory, pluginMetrics);
+        new OTelApmServiceMapProcessor(Duration.ofSeconds(60), dir, clock, 3, eventFactory, pluginMetrics);
+        final Field barrierField = OTelApmServiceMapProcessor.class.getDeclaredField("allThreadsCyclicBarrier");
+        barrierField.setAccessible(true);
+        final CyclicBarrier barrier = (CyclicBarrier) barrierField.get(null);
+        final Field barrierTimeoutField = OTelApmServiceMapProcessor.class.getDeclaredField("shutdownBarrierTimeout");
+        barrierTimeoutField.setAccessible(true);
+        when(clock.instant()).thenReturn(testTime.plusSeconds(61));
+        final ExecutorService executorService = Executors.newSingleThreadExecutor();
+        try {
+            final Future<Collection<Record<Event>>> waitingWorker =
+                    executorService.submit(() -> waitingProcessor.doExecute(Collections.emptyList()));
+            await().atMost(Duration.ofSeconds(5)).until(() -> barrier.getNumberWaiting() == 1);
+            waitingProcessor.prepareForShutdown();
+            barrierTimeoutField.set(null, Duration.ofMillis(100));
+
+            final Collection<Record<Event>> timedOutEvents =
+                    assertTimeoutPreemptively(Duration.ofSeconds(5), () -> timedProcessor.doExecute(Collections.emptyList()));
+
+            assertThat(timedOutEvents, empty());
+            assertThat(waitingWorker.get(5, TimeUnit.SECONDS), empty());
+            assertThat(waitingProcessor.isReadyForShutdown(), equalTo(true));
+        } finally {
+            executorService.shutdownNow();
+            waitingProcessor.shutdown();
+        }
     }
 
     @Test
