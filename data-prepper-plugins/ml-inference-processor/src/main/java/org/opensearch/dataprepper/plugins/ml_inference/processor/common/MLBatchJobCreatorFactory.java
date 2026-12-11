@@ -30,6 +30,10 @@ public class MLBatchJobCreatorFactory {
                 config -> createJobCreator(serviceName, config, awsCredentialsSupplier, pluginMetrics, dlqPushHandler));
     }
 
+    public static void removeJobCreator(final MLProcessorConfig mlProcessorConfig) {
+        JOB_CREATORS.remove(mlProcessorConfig);
+    }
+
     private static MLBatchJobCreator createJobCreator(final ServiceName serviceName, final MLProcessorConfig mlProcessorConfig,
                                                       final AwsCredentialsSupplier awsCredentialsSupplier, final PluginMetrics pluginMetrics, final DlqPushHandler dlqPushHandler) {
         switch (serviceName) {

@@ -20,6 +20,7 @@ import org.opensearch.dataprepper.model.event.Event;
 import org.opensearch.dataprepper.model.plugin.PluginFactory;
 import org.opensearch.dataprepper.model.record.Record;
 import org.opensearch.dataprepper.plugins.ml_inference.processor.common.MLBatchJobCreator;
+import org.opensearch.dataprepper.plugins.ml_inference.processor.common.MLBatchJobCreatorFactory;
 import io.micrometer.core.instrument.Counter;
 import org.opensearch.dataprepper.plugins.ml_inference.processor.configuration.AwsAuthenticationOptions;
 import org.opensearch.dataprepper.plugins.ml_inference.processor.configuration.ServiceName;
@@ -33,6 +34,8 @@ import java.util.List;
 
 
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.sameInstance;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -160,6 +163,18 @@ public class MLProcessorTest {
         Collection<Record<Event>> result = mlProcessor.doExecute(records);
 
         verify(failureCounter, times(1)).increment();
+    }
+
+    @Test
+    void shutdown_removes_the_shared_job_creator_of_the_processor() {
+        final MLBatchJobCreator sharedJobCreator = MLBatchJobCreatorFactory.getJobCreator(
+                ServiceName.SAGEMAKER, mlProcessorConfig, awsCredentialsSupplier, pluginMetrics, null);
+
+        mlProcessor.shutdown();
+
+        assertThat(MLBatchJobCreatorFactory.getJobCreator(
+                ServiceName.SAGEMAKER, mlProcessorConfig, awsCredentialsSupplier, pluginMetrics, null),
+                not(sameInstance(sharedJobCreator)));
     }
 
     @Test

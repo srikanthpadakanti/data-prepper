@@ -45,6 +45,7 @@ public class MLProcessor extends AbstractProcessor<Record<Event>, Record<Event>>
     private final Counter numberOfMLProcessorFailedCounter;
     private final ExpressionEvaluator expressionEvaluator;
     private final PluginSetting pluginSetting;
+    private final MLProcessorConfig mlProcessorConfig;
 
     private DlqPushHandler dlqPushHandler = null;
 
@@ -59,6 +60,7 @@ public class MLProcessor extends AbstractProcessor<Record<Event>, Record<Event>>
                 NUMBER_OF_ML_PROCESSOR_FAILED);
         this.expressionEvaluator = expressionEvaluator;
         this.pluginSetting = pluginSetting;
+        this.mlProcessorConfig = mlProcessorConfig;
 
         if (mlProcessorConfig.getDlqPluginSetting() != null) {
             this.dlqPushHandler = new DlqPushHandler(pluginFactory, pluginSetting, mlProcessorConfig.getDlq(), mlProcessorConfig.getAwsAuthenticationOptions());
@@ -139,5 +141,6 @@ public class MLProcessor extends AbstractProcessor<Record<Event>, Record<Event>>
     @Override
     public void shutdown() {
         mlBatchJobCreator.shutdown();
+        MLBatchJobCreatorFactory.removeJobCreator(mlProcessorConfig);
     }
 }

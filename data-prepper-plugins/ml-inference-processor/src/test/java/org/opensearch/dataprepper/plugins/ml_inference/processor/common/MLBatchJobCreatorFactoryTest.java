@@ -87,4 +87,16 @@ class MLBatchJobCreatorFactoryTest {
 
         assertThat(second, not(sameInstance(first)));
     }
+
+    @Test
+    void getJobCreator_after_removeJobCreator_returns_a_new_job_creator() {
+        final MLBatchJobCreator first = MLBatchJobCreatorFactory.getJobCreator(
+                ServiceName.BEDROCK, mlProcessorConfig, awsCredentialsSupplier, pluginMetrics, dlqPushHandler);
+
+        MLBatchJobCreatorFactory.removeJobCreator(mlProcessorConfig);
+        final MLBatchJobCreator second = MLBatchJobCreatorFactory.getJobCreator(
+                ServiceName.BEDROCK, mlProcessorConfig, awsCredentialsSupplier, pluginMetrics, dlqPushHandler);
+
+        assertThat(second, not(sameInstance(first)));
+    }
 }
