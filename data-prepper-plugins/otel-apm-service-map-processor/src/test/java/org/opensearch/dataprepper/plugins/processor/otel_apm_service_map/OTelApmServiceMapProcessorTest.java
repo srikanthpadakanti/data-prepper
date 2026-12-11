@@ -60,6 +60,7 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.hamcrest.CoreMatchers.equalTo;
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -2543,6 +2544,40 @@ class OTelApmServiceMapProcessorTest extends BaseDataPrepperPluginStandardTestSu
             proc.doExecute(spans);
             spans.forEach(span -> span.getData().getEventHandle().release(true));
 
+            assertThat(acknowledgementSet.isDone(), equalTo(false));
+        } finally {
+            proc.shutdown();
+        }
+
+        assertThat(acknowledgementSet.isDone(), equalTo(true));
+        assertThat(acknowledgementSet.getResult(), equalTo(false));
+    }
+
+    @Test
+    void prepareForShutdown_when_another_worker_never_reaches_the_barrier_becomes_ready_and_releases_negatively()
+            throws ReflectiveOperationException {
+        final File dir = new File(tempDir, "acks-shutdown-worker-left-" + System.nanoTime());
+        dir.mkdirs();
+        final OTelApmServiceMapProcessor proc =
+                new OTelApmServiceMapProcessor(Duration.ofSeconds(60), dir, clock, 2, eventFactory, pluginMetrics);
+        new OTelApmServiceMapProcessor(Duration.ofSeconds(60), dir, clock, 2, eventFactory, pluginMetrics);
+        final Field barrierTimeoutField = OTelApmServiceMapProcessor.class.getDeclaredField("shutdownBarrierTimeout");
+        barrierTimeoutField.setAccessible(true);
+        barrierTimeoutField.set(null, Duration.ofMillis(100));
+        final CountingAcknowledgementSet acknowledgementSet = new CountingAcknowledgementSet();
+        try {
+            final List<Record<Event>> spans = clientAndServerSpansIn(acknowledgementSet);
+            proc.doExecute(spans);
+            spans.forEach(span -> span.getData().getEventHandle().release(true));
+
+            proc.prepareForShutdown();
+
+            assertThat(proc.isReadyForShutdown(), equalTo(false));
+            final Collection<Record<Event>> emitted =
+                    assertTimeoutPreemptively(Duration.ofSeconds(5), () -> proc.doExecute(Collections.emptyList()));
+
+            assertThat(emitted, empty());
+            assertThat(proc.isReadyForShutdown(), equalTo(true));
             assertThat(acknowledgementSet.isDone(), equalTo(false));
         } finally {
             proc.shutdown();

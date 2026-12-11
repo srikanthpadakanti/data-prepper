@@ -73,6 +73,8 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
@@ -94,6 +96,7 @@ public class OTelApmServiceMapProcessor extends AbstractProcessor<Record<Event>,
     static final String WINDOW_EVALUATION_SPANS_METRIC = "windowEvaluationSpans";
 
     private static final int LIVE_WINDOWS = 3;
+    private static final Duration SHUTDOWN_BARRIER_TIMEOUT = Duration.ofSeconds(10);
     private static final Logger LOG = LoggerFactory.getLogger(OTelApmServiceMapProcessor.class);
     private static final String EVENT_TYPE_OTEL_APM_SERVICE_MAP = "SERVICE_MAP";
     private static final Collection<Record<Event>> EMPTY_COLLECTION = Collections.emptySet();
@@ -116,6 +119,8 @@ public class OTelApmServiceMapProcessor extends AbstractProcessor<Record<Event>,
     private static final AtomicInteger processorsCreated = new AtomicInteger(0);
     private static Instant previousTimestamp;
     private static volatile boolean shutdownRequested;
+    private static volatile boolean shutdownEvaluationAbandoned;
+    private static volatile Duration shutdownBarrierTimeout;
     private static Duration windowDuration;
     private static CyclicBarrier allThreadsCyclicBarrier;
 
@@ -274,6 +279,8 @@ public class OTelApmServiceMapProcessor extends AbstractProcessor<Record<Event>,
         if (isMasterInstance()) {
             previousTimestamp = OTelApmServiceMapProcessor.clock.instant();
             shutdownRequested = false;
+            shutdownEvaluationAbandoned = false;
+            shutdownBarrierTimeout = SHUTDOWN_BARRIER_TIMEOUT;
             OTelApmServiceMapProcessor.windowDuration = windowDuration;
             OTelApmServiceMapProcessor.dbPath = createPath(databasePath);
 
@@ -347,7 +354,7 @@ public class OTelApmServiceMapProcessor extends AbstractProcessor<Record<Event>,
 
     @Override
     public boolean isReadyForShutdown() {
-        return everySpanEvaluated();
+        return shutdownEvaluationAbandoned || everySpanEvaluated();
     }
 
     @Override
@@ -514,7 +521,9 @@ public class OTelApmServiceMapProcessor extends AbstractProcessor<Record<Event>,
         LOG.debug("Evaluating APM service map events with three-window semantics");
         final AtomicReference<Collection<Record<Event>>> apmEvents = new AtomicReference<>(Collections.emptySet());
         try {
-            allThreadsCyclicBarrier.await();
+            if (!awaitAllWorkersForEvaluation()) {
+                return EMPTY_COLLECTION;
+            }
 
             if (isMasterInstance()) {
                 windowEvaluationTimer.record(() -> {
@@ -533,6 +542,22 @@ public class OTelApmServiceMapProcessor extends AbstractProcessor<Record<Event>,
         } catch (final RuntimeException e) {
             windowAcknowledgements.releaseEmittedAsFailed(apmEvents.get());
             throw e;
+        }
+    }
+
+    private boolean awaitAllWorkersForEvaluation() throws InterruptedException, BrokenBarrierException {
+        if (!shutdownRequested) {
+            allThreadsCyclicBarrier.await();
+            return true;
+        }
+        try {
+            allThreadsCyclicBarrier.await(shutdownBarrierTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            return true;
+        } catch (final TimeoutException | BrokenBarrierException e) {
+            LOG.warn("Not every worker reached the APM service map evaluation during shutdown within {}; " +
+                    "releasing the unevaluated spans as failed", shutdownBarrierTimeout);
+            shutdownEvaluationAbandoned = true;
+            return false;
         }
     }
 
@@ -726,6 +751,9 @@ public class OTelApmServiceMapProcessor extends AbstractProcessor<Record<Event>,
      * @return Boolean indicating whether the window duration has lapsed
      */
     private boolean windowDurationHasPassed() {
+        if (shutdownEvaluationAbandoned) {
+            return false;
+        }
         if (shutdownRequested && !everySpanEvaluated()) {
             return true;
         }
