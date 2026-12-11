@@ -317,7 +317,13 @@ public class OTelApmServiceMapProcessor extends AbstractProcessor<Record<Event>,
      */
     @Override
     public Collection<Record<Event>> doExecute(Collection<Record<Event>> records) {
-        final Collection<Record<Event>> apmEvents = windowDurationHasPassed() ? evaluateApmEvents() : EMPTY_COLLECTION;
+        final Collection<Record<Event>> apmEvents;
+        try {
+            apmEvents = windowDurationHasPassed() ? evaluateApmEvents() : EMPTY_COLLECTION;
+        } catch (final RuntimeException e) {
+            records.forEach(record -> windowAcknowledgements.releaseAsFailed(record.getData()));
+            throw e;
+        }
         final Map<byte[], Collection<SpanStateData>> batchStateData = new TreeMap<>(SignedBytes.lexicographicalComparator());
 
         final List<Event> acceptedSpans = new ArrayList<>();

@@ -2669,6 +2669,32 @@ class OTelApmServiceMapProcessorTest extends BaseDataPrepperPluginStandardTestSu
     }
 
     @Test
+    void doExecute_evaluation_failure_releases_the_input_spans_negatively() throws Exception {
+        final OTelApmServiceMapProcessor proc = newFlushingProcessor("acks-evaluation-failure-input-");
+        final Field barrierField = OTelApmServiceMapProcessor.class.getDeclaredField("allThreadsCyclicBarrier");
+        barrierField.setAccessible(true);
+        final Object storedBarrier = barrierField.get(null);
+        final CyclicBarrier failingBarrier = mock(CyclicBarrier.class);
+        when(failingBarrier.await()).thenThrow(new BrokenBarrierException());
+        final CountingAcknowledgementSet acknowledgementSet = new CountingAcknowledgementSet();
+        final List<Record<Event>> spans = clientAndServerSpansIn(acknowledgementSet);
+        try {
+            proc.doExecute(clientAndServerSpansIn(new CountingAcknowledgementSet()));
+            proc.doExecute(Collections.emptyList());
+            barrierField.set(null, failingBarrier);
+            assertThrows(RuntimeException.class, () -> proc.doExecute(spans));
+        } finally {
+            barrierField.set(null, storedBarrier);
+            barrierField.setAccessible(false);
+            proc.shutdown();
+        }
+        spans.forEach(span -> span.getData().getEventHandle().release(true));
+
+        assertThat(acknowledgementSet.isDone(), equalTo(true));
+        assertThat(acknowledgementSet.getResult(), equalTo(false));
+    }
+
+    @Test
     void shutdown_of_every_worker_releases_the_windows_once() {
         final List<OTelApmServiceMapProcessor> workers = Arrays.asList(
                 createObjectUnderTest(Duration.ofSeconds(60), 2), createObjectUnderTest(Duration.ofSeconds(60), 2));
