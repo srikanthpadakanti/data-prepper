@@ -29,6 +29,7 @@ import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.sameInstance;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.opensearch.dataprepper.plugins.ml_inference.processor.MLProcessorConfig.DEFAULT_RETRY_WINDOW;
 
@@ -65,11 +66,24 @@ class MLBatchJobCreatorFactoryTest {
     }
 
     @Test
-    void getJobCreator_called_twice_returns_a_new_job_creator_for_each_processor() {
+    void getJobCreator_with_the_same_configuration_returns_the_job_creator_shared_by_the_workers_of_a_processor() {
         final MLBatchJobCreator first = MLBatchJobCreatorFactory.getJobCreator(
                 ServiceName.BEDROCK, mlProcessorConfig, awsCredentialsSupplier, pluginMetrics, dlqPushHandler);
         final MLBatchJobCreator second = MLBatchJobCreatorFactory.getJobCreator(
                 ServiceName.BEDROCK, mlProcessorConfig, awsCredentialsSupplier, pluginMetrics, dlqPushHandler);
+
+        assertThat(second, sameInstance(first));
+    }
+
+    @Test
+    void getJobCreator_with_another_configuration_returns_a_new_job_creator_for_that_processor() {
+        final MLProcessorConfig otherMlProcessorConfig = mock(MLProcessorConfig.class);
+        when(otherMlProcessorConfig.getRetryTimeWindow()).thenReturn(DEFAULT_RETRY_WINDOW);
+        when(otherMlProcessorConfig.getRetryInterval()).thenReturn(Duration.ofSeconds(60));
+        final MLBatchJobCreator first = MLBatchJobCreatorFactory.getJobCreator(
+                ServiceName.BEDROCK, mlProcessorConfig, awsCredentialsSupplier, pluginMetrics, dlqPushHandler);
+        final MLBatchJobCreator second = MLBatchJobCreatorFactory.getJobCreator(
+                ServiceName.BEDROCK, otherMlProcessorConfig, awsCredentialsSupplier, pluginMetrics, dlqPushHandler);
 
         assertThat(second, not(sameInstance(first)));
     }

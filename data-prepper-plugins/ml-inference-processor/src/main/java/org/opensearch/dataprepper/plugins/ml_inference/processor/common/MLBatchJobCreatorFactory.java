@@ -14,16 +14,20 @@ import org.opensearch.dataprepper.plugins.ml_inference.processor.dlq.DlqPushHand
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class MLBatchJobCreatorFactory {
     private static final Logger LOG = LoggerFactory.getLogger(MLProcessor.class);
+    private static final Map<MLProcessorConfig, MLBatchJobCreator> JOB_CREATORS = new ConcurrentHashMap<>();
 
     public static MLBatchJobCreator getJobCreator(final ServiceName serviceName, final MLProcessorConfig mlProcessorConfig,
                                                   final AwsCredentialsSupplier awsCredentialsSupplier, final PluginMetrics pluginMetrics, final DlqPushHandler dlqPushHandler) {
         if (serviceName == null) {
             throw new IllegalArgumentException("ServiceName cannot be null");
         }
-        return createJobCreator(serviceName, mlProcessorConfig, awsCredentialsSupplier, pluginMetrics, dlqPushHandler);
+        return JOB_CREATORS.computeIfAbsent(mlProcessorConfig,
+                config -> createJobCreator(serviceName, config, awsCredentialsSupplier, pluginMetrics, dlqPushHandler));
     }
 
     private static MLBatchJobCreator createJobCreator(final ServiceName serviceName, final MLProcessorConfig mlProcessorConfig,
