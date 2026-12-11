@@ -28,6 +28,7 @@ import org.opensearch.dataprepper.plugins.processor.state.MapDbProcessorState;
 import java.io.File;
 import java.lang.reflect.Field;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -50,6 +51,7 @@ import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -361,6 +363,35 @@ class ServiceMapStatefulProcessorAcknowledgementsTest {
 
         processors.clear();
         processor.shutdown();
+
+        assertThat(acknowledgementSet.isDone(), equalTo(true));
+        assertThat(acknowledgementSet.getResult(), equalTo(false));
+    }
+
+    @Test
+    void prepareForShutdown_when_another_worker_never_reaches_the_barrier_becomes_ready_and_releases_negatively()
+            throws ReflectiveOperationException {
+        final ServiceMapStatefulProcessor processor = createProcessors(2).get(0);
+        final Field barrierTimeoutField = ServiceMapStatefulProcessor.class.getDeclaredField("shutdownBarrierTimeout");
+        barrierTimeoutField.setAccessible(true);
+        barrierTimeoutField.set(null, Duration.ofMillis(100));
+        final CountingAcknowledgementSet acknowledgementSet = new CountingAcknowledgementSet();
+        final List<Record<Event>> spans = spansIn(acknowledgementSet, 1);
+        processor.doExecute(spans);
+        spans.forEach(span -> span.getData().getEventHandle().release(true));
+
+        processor.prepareForShutdown();
+
+        assertThat(processor.isReadyForShutdown(), equalTo(false));
+        final Collection<Record<Event>> relationships =
+                assertTimeoutPreemptively(Duration.ofSeconds(5), () -> processor.doExecute(Collections.emptyList()));
+
+        assertThat(relationships, empty());
+        assertThat(processor.isReadyForShutdown(), equalTo(true));
+        assertThat(acknowledgementSet.isDone(), equalTo(false));
+
+        processor.shutdown();
+        processors.clear();
 
         assertThat(acknowledgementSet.isDone(), equalTo(true));
         assertThat(acknowledgementSet.getResult(), equalTo(false));

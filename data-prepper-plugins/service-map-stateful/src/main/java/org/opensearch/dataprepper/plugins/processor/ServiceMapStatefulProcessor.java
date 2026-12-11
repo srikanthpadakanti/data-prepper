@@ -30,6 +30,7 @@ import org.slf4j.LoggerFactory;
 import java.io.File;
 import java.io.Serializable;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -42,6 +43,8 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 @SingleThread
@@ -60,6 +63,7 @@ public class ServiceMapStatefulProcessor extends AbstractProcessor<Record<Event>
     private static final String EVENT_TYPE = "event";
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
     private static final Collection<Record<Event>> EMPTY_COLLECTION = Collections.emptySet();
+    private static final Duration SHUTDOWN_BARRIER_TIMEOUT = Duration.ofSeconds(10);
     private static final Integer TO_MILLIS = 1_000;
     private static final int LIVE_WINDOWS = 2;
 
@@ -77,6 +81,8 @@ public class ServiceMapStatefulProcessor extends AbstractProcessor<Record<Event>
     private static volatile Set<ServiceNodeData> currentIsolatedServiceNodes;
     private static volatile WindowAcknowledgements windowAcknowledgements;
     private static volatile boolean shutdownRequested;
+    private static volatile boolean shutdownEvaluationAbandoned;
+    private static volatile Duration shutdownBarrierTimeout;
     //TODO: Consider keeping this state in a db
     private static final Set<ServiceMapRelationship> RELATIONSHIP_STATE = Sets.newConcurrentHashSet();
     private static File dbPath;
@@ -119,6 +125,8 @@ public class ServiceMapStatefulProcessor extends AbstractProcessor<Record<Event>
             previousIsolatedServiceNodes = Sets.newConcurrentHashSet();
             windowAcknowledgements = new WindowAcknowledgements(LIVE_WINDOWS);
             shutdownRequested = false;
+            shutdownEvaluationAbandoned = false;
+            shutdownBarrierTimeout = SHUTDOWN_BARRIER_TIMEOUT;
 
             allThreadsCyclicBarrier = new CyclicBarrier(processWorkers);
         }
@@ -228,7 +236,10 @@ public class ServiceMapStatefulProcessor extends AbstractProcessor<Record<Event>
             }
 
             // Wait for all workers before rotating windows
-            allThreadsCyclicBarrier.await();
+            if (!awaitAllWorkersForEvaluation()) {
+                windowAcknowledgements.releaseEmittedAsFailed(serviceDependencyRecords);
+                return EMPTY_COLLECTION;
+            }
 
             if (isMasterInstance()) {
                 processIsolatedServiceMapNodes(serviceDependencyRecords);
@@ -246,6 +257,22 @@ public class ServiceMapStatefulProcessor extends AbstractProcessor<Record<Event>
         } catch (final RuntimeException e) {
             windowAcknowledgements.releaseEmittedAsFailed(serviceDependencyRecords);
             throw e;
+        }
+    }
+
+    private boolean awaitAllWorkersForEvaluation() throws InterruptedException, BrokenBarrierException {
+        if (!shutdownRequested) {
+            allThreadsCyclicBarrier.await();
+            return true;
+        }
+        try {
+            allThreadsCyclicBarrier.await(shutdownBarrierTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            return true;
+        } catch (final TimeoutException | BrokenBarrierException e) {
+            LOG.warn("Not every worker reached the service map evaluation during shutdown within {}; " +
+                    "releasing the unevaluated spans as failed", shutdownBarrierTimeout);
+            shutdownEvaluationAbandoned = true;
+            return false;
         }
     }
 
@@ -336,7 +363,7 @@ public class ServiceMapStatefulProcessor extends AbstractProcessor<Record<Event>
 
     @Override
     public boolean isReadyForShutdown() {
-        return everySpanEvaluated();
+        return shutdownEvaluationAbandoned || everySpanEvaluated();
     }
 
     @Override
@@ -438,6 +465,9 @@ public class ServiceMapStatefulProcessor extends AbstractProcessor<Record<Event>
      * @return Boolean indicating whether the window duration has lapsed
      */
     private boolean windowDurationHasPassed() {
+        if (shutdownEvaluationAbandoned) {
+            return false;
+        }
         if ((shutdownRequested && !everySpanEvaluated()) || (clock.millis() - previousTimestamp) >= windowDurationMillis) {
             return true;
         }
