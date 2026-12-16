@@ -24,6 +24,7 @@ import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.apache.commons.lang3.StringUtils;
 import org.opensearch.dataprepper.expression.ExpressionEvaluator;
+import org.opensearch.dataprepper.model.codec.JsonFactories;
 import org.opensearch.dataprepper.model.event.exceptions.EventKeyNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -99,7 +100,7 @@ public class JacksonEvent implements Event {
 
     private static final String SEPARATOR = "/";
 
-    private static final ObjectMapper mapper = JsonMapper.builder()
+    private static final ObjectMapper mapper = JsonMapper.builder(JsonFactories.defaultJsonFactory())
             .disable(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES)
             .build()
             .registerModule(new JavaTimeModule())
@@ -165,7 +166,7 @@ public class JacksonEvent implements Event {
             try {
                 return mapper.readTree((String) data);
             } catch (final JsonProcessingException e) {
-                throw new IllegalArgumentException("Unable to convert data into an event");
+                throw new IllegalArgumentException("Unable to convert data into an event", e);
             }
         }
         return mapper.valueToTree(data);
